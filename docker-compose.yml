@@ -1,0 +1,113 @@
+services:
+  # ----------------------------------------------------------------------------
+  # 1. PostgreSQL 16 - Relational Source of Truth
+  # ----------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: lifnory-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-lifnory}
+      POSTGRES_USER: ${DB_USERNAME:-lifnory_app}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-lifnory_dev_secret_change_in_prod}
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-lifnory_app} -d ${DB_NAME:-lifnory}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - lifnory-network
+
+  # ----------------------------------------------------------------------------
+  # 2. MinIO - S3-Compatible Private Object Storage
+  # ----------------------------------------------------------------------------
+  minio:
+    image: minio/minio:RELEASE.2024-05-10T01-41-38Z
+    container_name: lifnory-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${OBJECT_STORAGE_ACCESS_KEY:-minio_lifnory_admin}
+      MINIO_ROOT_PASSWORD: ${OBJECT_STORAGE_SECRET_KEY:-minio_lifnory_secret_key_123}
+    ports:
+      - "${OBJECT_STORAGE_PORT:-9000}:9000"       # S3 API endpoint
+      - "${OBJECT_STORAGE_CONSOLE_PORT:-9001}:9001" # Web Console UI
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - lifnory-network
+
+  # ----------------------------------------------------------------------------
+  # 3. MinIO Bucket Initializer (Runs once to ensure private bucket exists)
+  # ----------------------------------------------------------------------------
+  minio-init:
+    image: minio/mc:RELEASE.2024-05-09T17-04-24Z
+    container_name: lifnory-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc alias set myminio http://minio:9000 ${OBJECT_STORAGE_ACCESS_KEY:-minio_lifnory_admin} ${OBJECT_STORAGE_SECRET_KEY:-minio_lifnory_secret_key_123};
+      /usr/bin/mc mb --ignore-existing myminio/${OBJECT_STORAGE_BUCKET:-lifnory-vault-private};
+      /usr/bin/mc anonymous set none myminio/${OBJECT_STORAGE_BUCKET:-lifnory-vault-private};
+      echo 'Bucket ${OBJECT_STORAGE_BUCKET:-lifnory-vault-private} created and confirmed PRIVATE.';
+      exit 0;
+      "
+    networks:
+      - lifnory-network
+
+  # ----------------------------------------------------------------------------
+  # 4. Redis - Distributed Caching & Rate Limiting
+  # ----------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: lifnory-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      - lifnory-network
+
+  # ----------------------------------------------------------------------------
+  # 5. Mailpit - Local Transactional Email Catcher & Web Inspector
+  # ----------------------------------------------------------------------------
+  mailpit:
+    image: axllent/mailpit:v1.18
+    container_name: lifnory-mailpit
+    restart: unless-stopped
+    ports:
+      - "${MAIL_PORT:-1025}:1025"       # SMTP port for Spring Boot
+      - "${MAIL_WEB_PORT:-8025}:8025"   # Web UI to preview outgoing emails
+    networks:
+      - lifnory-network
+
+networks:
+  lifnory-network:
+    name: lifnory-network
+    driver: bridge
+
+volumes:
+  postgres_data:
+    name: lifnory_postgres_data
+  minio_data:
+    name: lifnory_minio_data
+  redis_data:
+    name: lifnory_redis_data
