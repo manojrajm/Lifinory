@@ -11,7 +11,7 @@ services:
       POSTGRES_USER: ${DB_USERNAME:-lifnory_app}
       POSTGRES_PASSWORD: ${DB_PASSWORD:-lifnory_dev_secret_change_in_prod}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "${DB_PORT:-5435}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro

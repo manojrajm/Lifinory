@@ -11,6 +11,9 @@ desktop.ini
 .env
 .env.local
 .env.*.local
+application-local.yaml
+application-local.yml
+application-local.properties
 *.pem
 *.key
 *.p12
