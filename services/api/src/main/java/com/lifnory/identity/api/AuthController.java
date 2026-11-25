@@ -2,6 +2,8 @@ package com.lifnory.identity.api;
 
 import com.lifnory.identity.application.AuthService;
 import com.lifnory.identity.dto.AuthResponse;
+import com.lifnory.identity.dto.LoginRequest;
+import com.lifnory.identity.dto.LoginResponse;
 import com.lifnory.identity.dto.RegisterRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -19,6 +21,15 @@ import org.springframework.web.bind.annotation.*;
 public class AuthController {
 
     private final AuthService authService;
+
+    /**
+     * Public endpoint to authenticate and retrieve a signed JWT.
+     */
+    @PostMapping("/login")
+    public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+        LoginResponse response = authService.login(request);
+        return ResponseEntity.ok(response);
+    }
 
     /**
      * Public endpoint to register a new user account.

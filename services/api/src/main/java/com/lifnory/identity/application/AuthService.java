@@ -3,9 +3,13 @@ package com.lifnory.identity.application;
 import com.lifnory.identity.domain.User;
 import com.lifnory.identity.domain.UserStatus;
 import com.lifnory.identity.dto.AuthResponse;
+import com.lifnory.identity.dto.LoginRequest;
+import com.lifnory.identity.dto.LoginResponse;
 import com.lifnory.identity.dto.RegisterRequest;
 import com.lifnory.identity.infrastructure.UserRepository;
 import com.lifnory.shared.exception.EmailAlreadyExistsException;
+import com.lifnory.shared.exception.InvalidCredentialsException;
+import com.lifnory.shared.security.JwtService;
 import com.lifnory.vault.domain.Vault;
 import com.lifnory.vault.infrastructure.VaultRepository;
 import lombok.RequiredArgsConstructor;
@@ -14,9 +18,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.UUID;
+
 /**
  * Core authentication application service.
- * Handles registration, password hashing, and atomic provisioning of the user's personal vault.
+ * Handles registration, password hashing, login verification, and JWT generation.
  */
 @Service
 @RequiredArgsConstructor
@@ -26,6 +32,45 @@ public class AuthService {
     private final UserRepository userRepository;
     private final VaultRepository vaultRepository;
     private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
+
+    /**
+     * Authenticates credentials and returns a cryptographically signed JWT.
+     */
+    @Transactional(readOnly = true)
+    public LoginResponse login(LoginRequest request) {
+        String normalizedEmail = request.getEmail().trim().toLowerCase();
+
+        // 1. Fetch user by email
+        User user = userRepository.findByEmailActive(normalizedEmail)
+                .orElseThrow(InvalidCredentialsException::new);
+
+        // 2. Verify password with BCrypt/Argon2
+        if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
+            log.warn("Login failed: password mismatch for user: {}", normalizedEmail);
+            throw new InvalidCredentialsException();
+        }
+
+        // 3. Find vault
+        Vault vault = vaultRepository.findByOwnerUserId(user.getId())
+                .orElse(null);
+
+        UUID vaultId = vault != null ? vault.getId() : null;
+
+        // 4. Generate signed JWT token
+        String token = jwtService.generateToken(user.getId(), user.getEmail(), vaultId);
+        log.info("User {} logged in successfully.", user.getEmail());
+
+        return LoginResponse.builder()
+                .accessToken(token)
+                .tokenType("Bearer")
+                .expiresIn(jwtService.getExpirationSeconds())
+                .userId(user.getId())
+                .email(user.getEmail())
+                .fullName(user.getFullName())
+                .vaultId(vaultId)
+                .build();
+    }
 
     /**
      * Registers a new user and atomically provisions their initial personal vault.

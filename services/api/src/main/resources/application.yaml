@@ -56,3 +56,11 @@ management:
   endpoint:
     health:
       show-details: when-authorized
+
+# ----------------------------------------------------------------------------
+# Security & JWT Tokens
+# ----------------------------------------------------------------------------
+security:
+  jwt:
+    secret: ${JWT_SECRET:lifnory_super_secret_jwt_signing_key_at_least_256_bits_long_123456}
+    expiration-seconds: 86400
