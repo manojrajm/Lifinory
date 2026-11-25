@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,113 +6,107 @@ import {
   TouchableOpacity,
   Image,
   Dimensions,
-  ActivityIndicator,
   Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../src/context/AuthContext';
 
 const { width, height } = Dimensions.get('window');
-const videoSource = require('../assets/Splash Screen.mp4');
+const videoSource = require('../assets/splash.mp4');
 
-export default function SplashScreenIntro() {
+export default function SplashScreenPureVideo() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { token, isLoading } = useAuth();
-  const [videoError, setVideoError] = useState(false);
+  const hasNavigated = useRef(false);
 
-  // Expo SDK 58 Video Player
+  // Safe navigation function
+  const navigateNext = useCallback(() => {
+    if (hasNavigated.current) return;
+    hasNavigated.current = true;
+
+    if (!isLoading && token) {
+      router.replace('/(tabs)/vault');
+    } else {
+      router.replace('/login');
+    }
+  }, [token, isLoading, router]);
+
+  // Video Player (single play, no loop so playToEnd fires naturally)
   const player = useVideoPlayer(videoSource, (p) => {
     try {
-      p.loop = true;
+      p.loop = false;
       p.muted = true;
       p.play();
     } catch {
-      setVideoError(true);
+      // If video playback fails, transition immediately
+      navigateNext();
     }
   });
 
+  // Play video on mount & listen for end of playback
   useEffect(() => {
-    if (!isLoading && token) {
-      router.replace('/(tabs)/vault');
-    }
-  }, [token, isLoading]);
+    try {
+      player.play();
+    } catch {}
 
-  const handleContinue = () => {
-    if (token) {
-      router.replace('/(tabs)/vault');
-    } else {
-      router.push('/login');
-    }
-  };
+    const subscription = player.addListener('playToEnd', () => {
+      navigateNext();
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [player, navigateNext]);
+
+  // Fallback timer: Video is ~10.9s; transition automatically if event doesn't fire
+  useEffect(() => {
+    const fallbackTimer = setTimeout(() => {
+      navigateNext();
+    }, 11200);
+
+    return () => clearTimeout(fallbackTimer);
+  }, [navigateNext]);
 
   return (
     <View style={styles.container}>
-      {/* Background Video Player (SDK 58) with Image Fallback */}
-      {!videoError && Platform.OS !== 'web' ? (
-        <VideoView
-          style={styles.backgroundVideo}
-          player={player}
-          contentFit="cover"
-          nativeControls={false}
-        />
-      ) : (
-        <Image
-          source={require('../assets/Logo.png')}
-          style={styles.backgroundImage}
-          resizeMode="cover"
-        />
-      )}
-
-      {/* Dark Overlay gradient effect */}
-      <View style={styles.overlay} />
-
-      {/* Branding and Content */}
-      <View style={styles.contentContainer}>
-        <View style={styles.brandRow}>
-          <Image
-            source={require('../assets/Logoicon.png')}
-            style={styles.logoIcon}
-            resizeMode="contain"
+      {/* Tap anywhere on the full-screen splash video to skip directly to login */}
+      <TouchableOpacity
+        style={styles.fullTouchArea}
+        activeOpacity={1}
+        onPress={navigateNext}
+      >
+        {Platform.OS !== 'web' ? (
+          <VideoView
+            style={styles.video}
+            player={player}
+            contentFit="cover"
+            nativeControls={false}
           />
-          <Text style={styles.brandTitle}>L I F N O R Y</Text>
-          <Text style={styles.brandSubtitle}>Your Sovereign Life Vault</Text>
-        </View>
+        ) : (
+          <Image
+            source={require('../assets/Logo.png')}
+            style={styles.fallbackImage}
+            resizeMode="cover"
+          />
+        )}
 
-        {/* Feature Pills */}
-        <View style={styles.pillsContainer}>
-          <View style={styles.pill}>
-            <Text style={styles.pillText}>🔒 Zero-Trust AES-256 Storage</Text>
-          </View>
-          <View style={styles.pill}>
-            <Text style={styles.pillText}>⚡ Direct-to-S3 Private Upload</Text>
-          </View>
-          <View style={styles.pill}>
-            <Text style={styles.pillText}>⏰ Expiry & Emergency Guard</Text>
-          </View>
+        {/* Minimalist, subtle Skip control in safe top-right */}
+        <View style={[styles.skipContainer, { top: Math.max(insets.top + 10, 24) }]}>
+          <TouchableOpacity
+            style={styles.skipButton}
+            onPress={navigateNext}
+            activeOpacity={0.65}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={styles.skipText}>Skip</Text>
+            <Ionicons name="chevron-forward" size={13} color="#94A3B8" />
+          </TouchableOpacity>
         </View>
-
-        {/* CTA Button */}
-        <View style={styles.bottomSection}>
-          {isLoading ? (
-            <ActivityIndicator size="large" color="#38BDF8" />
-          ) : (
-            <TouchableOpacity
-              style={styles.ctaButton}
-              onPress={handleContinue}
-              activeOpacity={0.85}
-            >
-              <Text style={styles.ctaButtonText}>
-                {token ? 'Enter Vault' : 'Unlock Your Vault'}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          <Text style={styles.footerNote}>
-            Private • Sovereign • Encrypted
-          </Text>
-        </View>
-      </View>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -122,105 +116,49 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#070B14',
   },
-  backgroundVideo: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    bottom: 0,
-    right: 0,
-    width: width,
-    height: height,
-  },
-  backgroundImage: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    bottom: 0,
-    right: 0,
-    width: width,
-    height: height,
-    opacity: 0.25,
-  },
-  overlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(7, 11, 20, 0.78)',
-  },
-  contentContainer: {
+  fullTouchArea: {
     flex: 1,
-    justifyContent: 'space-between',
-    paddingHorizontal: 28,
-    paddingTop: 80,
-    paddingBottom: 50,
+    width: width,
+    height: height,
   },
-  brandRow: {
+  video: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: width,
+    height: height,
+  },
+  fallbackImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: width,
+    height: height,
+  },
+  skipContainer: {
+    position: 'absolute',
+    right: 18,
+    zIndex: 10,
+  },
+  skipButton: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 20,
-  },
-  logoIcon: {
-    width: 84,
-    height: 84,
-    marginBottom: 16,
-  },
-  brandTitle: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: 6,
-  },
-  brandSubtitle: {
-    fontSize: 14,
-    color: '#94A3B8',
-    marginTop: 6,
-    letterSpacing: 1.5,
-  },
-  pillsContainer: {
-    gap: 12,
-    alignItems: 'center',
-  },
-  pill: {
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 24,
+    gap: 3,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
   },
-  pillText: {
+  skipText: {
     color: '#E2E8F0',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
     letterSpacing: 0.5,
-  },
-  bottomSection: {
-    alignItems: 'center',
-    gap: 16,
-  },
-  ctaButton: {
-    width: '100%',
-    backgroundColor: '#0284C7',
-    paddingVertical: 16,
-    borderRadius: 14,
-    alignItems: 'center',
-    shadowColor: '#38BDF8',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    elevation: 8,
-  },
-  ctaButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: 1,
-  },
-  footerNote: {
-    color: '#64748B',
-    fontSize: 12,
-    letterSpacing: 1.2,
-    textTransform: 'uppercase',
   },
 });

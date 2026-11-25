@@ -52,11 +52,13 @@ export default function LoginScreen() {
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         {/* Header Logo */}
         <View style={styles.header}>
-          <Image
-            source={require('../assets/Logoicon.png')}
-            style={styles.logo}
-            resizeMode="contain"
-          />
+          <View style={styles.logoGlassBox}>
+            <Image
+              source={require('../assets/logooo.png')}
+              style={styles.logo}
+              resizeMode="contain"
+            />
+          </View>
           <Text style={styles.title}>Unlock Your Vault</Text>
           <Text style={styles.subtitle}>Enter your sovereign credentials</Text>
         </View>
@@ -159,10 +161,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 32,
   },
-  logo: {
-    width: 72,
-    height: 72,
+  logoGlassBox: {
+    width: 84,
+    height: 84,
+    borderRadius: 24,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 16,
+    shadowColor: '#38BDF8',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    elevation: 8,
+  },
+  logo: {
+    width: 60,
+    height: 60,
   },
   title: {
     fontSize: 24,
