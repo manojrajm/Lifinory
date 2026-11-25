@@ -27,7 +27,7 @@ services:
   # 2. MinIO - S3-Compatible Private Object Storage
   # ----------------------------------------------------------------------------
   minio:
-    image: minio/minio:RELEASE.2024-05-10T01-41-38Z
+    image: cgr.dev/chainguard/minio:latest
     container_name: lifnory-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -39,33 +39,9 @@ services:
       - "${OBJECT_STORAGE_CONSOLE_PORT:-9001}:9001" # Web Console UI
     volumes:
       - minio_data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
     networks:
       - lifnory-network
 
-  # ----------------------------------------------------------------------------
-  # 3. MinIO Bucket Initializer (Runs once to ensure private bucket exists)
-  # ----------------------------------------------------------------------------
-  minio-init:
-    image: minio/mc:RELEASE.2024-05-09T17-04-24Z
-    container_name: lifnory-minio-init
-    depends_on:
-      minio:
-        condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      /usr/bin/mc alias set myminio http://minio:9000 ${OBJECT_STORAGE_ACCESS_KEY:-minio_lifnory_admin} ${OBJECT_STORAGE_SECRET_KEY:-minio_lifnory_secret_key_123};
-      /usr/bin/mc mb --ignore-existing myminio/${OBJECT_STORAGE_BUCKET:-lifnory-vault-private};
-      /usr/bin/mc anonymous set none myminio/${OBJECT_STORAGE_BUCKET:-lifnory-vault-private};
-      echo 'Bucket ${OBJECT_STORAGE_BUCKET:-lifnory-vault-private} created and confirmed PRIVATE.';
-      exit 0;
-      "
-    networks:
-      - lifnory-network
 
   # ----------------------------------------------------------------------------
   # 4. Redis - Distributed Caching & Rate Limiting
