@@ -1,0 +1,229 @@
+package com.lifnory.vault.application;
+
+import com.lifnory.shared.storage.DownloadAuthorization;
+import com.lifnory.shared.storage.ObjectStorage;
+import com.lifnory.shared.storage.StoredObjectHead;
+import com.lifnory.shared.storage.UploadAuthorization;
+import com.lifnory.vault.domain.*;
+import com.lifnory.vault.dto.*;
+import com.lifnory.vault.infrastructure.DocumentRepository;
+import com.lifnory.vault.infrastructure.DocumentVersionRepository;
+import com.lifnory.vault.infrastructure.VaultCategoryRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class DocumentService {
+
+    private static final Logger log = LoggerFactory.getLogger(DocumentService.class);
+
+    private final DocumentRepository documentRepository;
+    private final DocumentVersionRepository documentVersionRepository;
+    private final VaultCategoryRepository vaultCategoryRepository;
+    private final ObjectStorage objectStorage;
+
+    public DocumentService(
+            DocumentRepository documentRepository,
+            DocumentVersionRepository documentVersionRepository,
+            VaultCategoryRepository vaultCategoryRepository,
+            ObjectStorage objectStorage
+    ) {
+        this.documentRepository = documentRepository;
+        this.documentVersionRepository = documentVersionRepository;
+        this.vaultCategoryRepository = vaultCategoryRepository;
+        this.objectStorage = objectStorage;
+    }
+
+    /**
+     * Step 1 of Direct-to-S3 Upload:
+     * Creates PENDING document and version metadata, and issues a short-lived pre-signed PUT URL.
+     */
+    @Transactional
+    public InitiateUploadResponse initiateUpload(UUID userId, UUID vaultId, InitiateUploadRequest request) {
+        UUID versionId = UUID.randomUUID();
+        // Opaque object key: vault-objects/{vaultId}/{randomUuid}/{versionId}.blob
+        String objectKey = String.format("vault-objects/%s/%s/%s.blob", vaultId, UUID.randomUUID(), versionId);
+
+        Document doc = new Document(
+                vaultId,
+                request.categoryId(),
+                userId,
+                request.displayName(),
+                request.documentType(),
+                request.description()
+        );
+        doc.setIssueDate(request.issueDate());
+        doc.setExpiryDate(request.expiryDate());
+        doc = documentRepository.save(doc);
+
+        DocumentVersion version = new DocumentVersion(
+                doc.getId(),
+                1,
+                objectKey,
+                request.originalFilename(),
+                request.contentType(),
+                request.sizeBytes()
+        );
+        version = documentVersionRepository.save(version);
+
+        UploadAuthorization uploadAuth = objectStorage.createUploadAuthorization(
+                objectKey,
+                request.contentType(),
+                request.sizeBytes()
+        );
+
+        log.info("Initiated upload session for doc '{}' (ID: {}). ObjectKey: {}",
+                doc.getDisplayName(), doc.getId(), objectKey);
+
+        return new InitiateUploadResponse(
+                doc.getId(),
+                version.getId(),
+                objectKey,
+                uploadAuth.uploadUrl().toString(),
+                uploadAuth.httpMethod(),
+                uploadAuth.requiredHeaders(),
+                uploadAuth.expiresAt()
+        );
+    }
+
+    /**
+     * Step 2 of Direct-to-S3 Upload:
+     * Verifies that the binary arrived in object storage, validates size, and marks document ACTIVE.
+     */
+    @Transactional
+    public DocumentResponse completeUpload(UUID userId, UUID vaultId, UUID documentId, CompleteUploadRequest request) {
+        Document doc = documentRepository.findByIdAndVaultIdAndDeletedAtIsNull(documentId, vaultId)
+                .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
+
+        DocumentVersion version = documentVersionRepository.findByDocumentIdAndVersionNumber(documentId, 1)
+                .orElseThrow(() -> new IllegalStateException("Pending document version not found"));
+
+        // Inspect object directly in MinIO / S3 storage
+        StoredObjectHead head = objectStorage.head(version.getObjectKey());
+        if (head == null) {
+            throw new IllegalStateException("Object not found in storage. Ensure file was uploaded via pre-signed URL.");
+        }
+
+        if (head.contentLength() <= 0) {
+            throw new IllegalStateException("Uploaded object is empty.");
+        }
+
+        // Mark version verified
+        version.setUploadStatus(VersionUploadStatus.VERIFIED);
+        version.setUploadedAt(Instant.now());
+        if (request != null && request.checksumSha256() != null) {
+            version.setChecksumSha256(request.checksumSha256());
+        }
+        documentVersionRepository.save(version);
+
+        // Mark document active
+        doc.setStatus(DocumentStatus.ACTIVE);
+        doc.setCurrentVersionId(version.getId());
+        doc.setUpdatedAt(Instant.now());
+        doc = documentRepository.save(doc);
+
+        log.info("Document verified & activated successfully. Document ID: {}", doc.getId());
+
+        return mapToResponse(doc, version);
+    }
+
+    /**
+     * Issues a short-lived pre-signed download GET URL for an authorized user.
+     */
+    @Transactional(readOnly = true)
+    public DownloadAuthorization getDownloadAuthorization(UUID userId, UUID vaultId, UUID documentId) {
+        Document doc = documentRepository.findByIdAndVaultIdAndDeletedAtIsNull(documentId, vaultId)
+                .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
+
+        if (doc.getStatus() != DocumentStatus.ACTIVE) {
+            throw new IllegalStateException("Cannot download document in status: " + doc.getStatus());
+        }
+
+        DocumentVersion version = documentVersionRepository.findById(doc.getCurrentVersionId())
+                .orElseThrow(() -> new IllegalStateException("Current document version not found"));
+
+        return objectStorage.createDownloadAuthorization(version.getObjectKey(), Duration.ofMinutes(15));
+    }
+
+    @Transactional(readOnly = true)
+    public DocumentResponse getDocument(UUID userId, UUID vaultId, UUID documentId) {
+        Document doc = documentRepository.findByIdAndVaultIdAndDeletedAtIsNull(documentId, vaultId)
+                .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
+
+        DocumentVersion version = doc.getCurrentVersionId() != null
+                ? documentVersionRepository.findById(doc.getCurrentVersionId()).orElse(null)
+                : documentVersionRepository.findByDocumentIdAndVersionNumber(documentId, 1).orElse(null);
+
+        return mapToResponse(doc, version);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DocumentSummaryResponse> listDocuments(UUID userId, UUID vaultId, UUID categoryId) {
+        List<Document> docs;
+        if (categoryId != null) {
+            docs = documentRepository.findByVaultIdAndCategoryIdAndStatusNotAndDeletedAtIsNullOrderByCreatedAtDesc(
+                    vaultId, categoryId, DocumentStatus.DELETED);
+        } else {
+            docs = documentRepository.findByVaultIdAndStatusNotAndDeletedAtIsNullOrderByCreatedAtDesc(
+                    vaultId, DocumentStatus.DELETED);
+        }
+
+        return docs.stream().map(d -> {
+            long size = 0;
+            if (d.getCurrentVersionId() != null) {
+                size = documentVersionRepository.findById(d.getCurrentVersionId())
+                        .map(DocumentVersion::getSizeBytes)
+                        .orElse(0L);
+            }
+            return new DocumentSummaryResponse(
+                    d.getId(),
+                    d.getCategoryId(),
+                    d.getDisplayName(),
+                    d.getDocumentType(),
+                    d.getExpiryDate(),
+                    size,
+                    d.getStatus().name(),
+                    d.getCreatedAt()
+            );
+        }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<VaultCategoryResponse> listCategories(UUID vaultId) {
+        return vaultCategoryRepository.findByVaultIdOrderByIsSystemDescNameAsc(vaultId).stream()
+                .map(c -> new VaultCategoryResponse(
+                        c.getId(),
+                        c.getName(),
+                        c.getSlug(),
+                        c.getIconKey(),
+                        c.isSystem()
+                )).toList();
+    }
+
+    private DocumentResponse mapToResponse(Document doc, DocumentVersion version) {
+        return new DocumentResponse(
+                doc.getId(),
+                doc.getVaultId(),
+                doc.getCategoryId(),
+                doc.getDisplayName(),
+                doc.getDescription(),
+                doc.getDocumentType(),
+                doc.getIssueDate(),
+                doc.getExpiryDate(),
+                doc.getStatus().name(),
+                version != null ? version.getVersionNumber() : 1,
+                version != null ? version.getOriginalFilename() : null,
+                version != null ? version.getContentType() : null,
+                version != null ? version.getSizeBytes() : 0L,
+                doc.getCreatedAt(),
+                doc.getUpdatedAt()
+        );
+    }
+}

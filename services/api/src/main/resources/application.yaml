@@ -64,3 +64,17 @@ security:
   jwt:
     secret: ${JWT_SECRET:lifnory_super_secret_jwt_signing_key_at_least_256_bits_long_123456}
     expiration-seconds: 86400
+
+# ----------------------------------------------------------------------------
+# Object Storage Configuration (MinIO / S3 Private Vault Storage)
+# ----------------------------------------------------------------------------
+storage:
+  s3:
+    endpoint: ${OBJECT_STORAGE_ENDPOINT:http://127.0.0.1:9000}
+    region: ${OBJECT_STORAGE_REGION:us-east-1}
+    bucket: ${OBJECT_STORAGE_BUCKET:lifnory-vault-private}
+    access-key: "${OBJECT_STORAGE_ACCESS_KEY:lifnory_app}"
+    secret-key: "${OBJECT_STORAGE_SECRET_KEY:ManojRaj@1}"
+    path-style-access: true
+    presigned-expiry-seconds: 900
+
