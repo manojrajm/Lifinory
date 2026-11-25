@@ -15,7 +15,7 @@ import {
 import { useRouter } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
 import { biometricService } from '../src/services/biometricService';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -113,13 +113,11 @@ export default function LoginScreen() {
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         {/* Header Logo */}
         <View style={styles.header}>
-          <View style={styles.logoGlassBox}>
-            <Image
-              source={require('../assets/logooo.png')}
-              style={styles.logo}
-              resizeMode="contain"
-            />
-          </View>
+          <Image
+            source={require('../assets/Logo.png')}
+            style={styles.brandLogo}
+            resizeMode="contain"
+          />
           <Text style={styles.title}>Unlock Your Vault</Text>
           <Text style={styles.subtitle}>Enter your sovereign credentials</Text>
         </View>
@@ -195,29 +193,49 @@ export default function LoginScreen() {
             )}
           </TouchableOpacity>
 
-          {/* Quick Biometric Unlock Button */}
+          {/* Quick Biometric Unlock (Realistic iOS Face ID / Fingerprint) */}
           {biometricCapability.hasHardware &&
             biometricCapability.isEnrolled &&
             isBiometricsEnabled && (
-              <TouchableOpacity
-                style={styles.biometricButton}
-                onPress={handleBiometricUnlock}
-                disabled={loading}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name={
-                    biometricCapability.biometricType === 'Face ID'
-                      ? 'scan-outline'
-                      : 'finger-print'
-                  }
-                  size={22}
-                  color="#38BDF8"
-                />
-                <Text style={styles.biometricButtonText}>
-                  UNLOCK WITH {biometricCapability.biometricType.toUpperCase()}
-                </Text>
-              </TouchableOpacity>
+              <View style={styles.biometricSection}>
+                <View style={styles.biometricDividerRow}>
+                  <View style={styles.biometricDividerLine} />
+                  <Text style={styles.biometricDividerLabel}>OR QUICK UNLOCK</Text>
+                  <View style={styles.biometricDividerLine} />
+                </View>
+
+                <TouchableOpacity
+                  style={styles.biometricCard}
+                  onPress={handleBiometricUnlock}
+                  disabled={loading}
+                  activeOpacity={0.8}
+                >
+                  <View style={styles.biometricIconBadge}>
+                    <MaterialCommunityIcons
+                      name={
+                        biometricCapability.biometricType === 'Face ID'
+                          ? 'face-recognition'
+                          : 'fingerprint'
+                      }
+                      size={28}
+                      color="#38BDF8"
+                    />
+                  </View>
+                  <View style={styles.biometricTextCol}>
+                    <Text style={styles.biometricCardTitle}>
+                      {biometricCapability.biometricType === 'Face ID'
+                        ? 'Unlock with Face ID'
+                        : 'Unlock with Fingerprint'}
+                    </Text>
+                    <Text style={styles.biometricCardSub}>
+                      {biometricCapability.biometricType === 'Face ID'
+                        ? 'Glance at camera to unlock'
+                        : 'Touch sensor for instant vault entry'}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#64748B" />
+                </TouchableOpacity>
+              </View>
             )}
         </View>
 
@@ -247,25 +265,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 32,
   },
-  logoGlassBox: {
-    width: 84,
-    height: 84,
-    borderRadius: 24,
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(56, 189, 248, 0.35)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  brandLogo: {
+    width: 220,
+    height: 75,
     marginBottom: 16,
-    shadowColor: '#38BDF8',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.35,
-    shadowRadius: 16,
-    elevation: 8,
-  },
-  logo: {
-    width: 60,
-    height: 60,
   },
   title: {
     fontSize: 24,
@@ -368,28 +371,65 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 1.2,
   },
-  biometricButton: {
+  biometricSection: {
+    marginTop: 20,
+  },
+  biometricDividerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    marginBottom: 16,
     gap: 10,
+  },
+  biometricDividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#1E293B',
+  },
+  biometricDividerLabel: {
+    color: '#64748B',
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+  },
+  biometricCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
     backgroundColor: 'rgba(15, 23, 42, 0.85)',
     borderWidth: 1.5,
-    borderColor: '#38BDF8',
-    height: 52,
-    borderRadius: 12,
-    marginTop: 14,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    borderRadius: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    gap: 14,
     shadowColor: '#38BDF8',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
+    shadowOpacity: 0.2,
     shadowRadius: 10,
     elevation: 4,
   },
-  biometricButtonText: {
-    color: '#38BDF8',
+  biometricIconBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
+  },
+  biometricTextCol: {
+    flex: 1,
+  },
+  biometricCardTitle: {
+    color: '#F1F5F9',
     fontSize: 14,
     fontWeight: '700',
-    letterSpacing: 1,
+    letterSpacing: 0.3,
+  },
+  biometricCardSub: {
+    color: '#94A3B8',
+    fontSize: 11,
+    marginTop: 2,
   },
   footer: {
     alignItems: 'center',
