@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Lifnory",
+    "slug": "lifnory-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/Logoicon.png",
+    "scheme": "lifnory",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": false,
+    "splash": {
+      "image": "./assets/Logoicon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0B1120"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/Logoicon.png",
+        "backgroundColor": "#0B1120"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "static",
+      "favicon": "./assets/Logoicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-video"
+    ]
+  }
+}
