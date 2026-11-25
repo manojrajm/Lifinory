@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -11,14 +11,159 @@ import {
   Platform,
   ScrollView,
   Alert,
+  Animated,
+  Easing,
+  Pressable,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../src/context/AuthContext';
 import { biometricService } from '../src/services/biometricService';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
+interface BiometricButtonProps {
+  biometricType: 'Face ID' | 'Fingerprint' | 'Biometrics' | 'None';
+  onPress: () => void;
+  loading: boolean;
+}
+
+/**
+ * Realistic MNC-Standard Biometric Button with subtle native breathing halo
+ * and tactile spring compression. Free of gimmicks, adhering to Google Material 3
+ * and Apple Human Interface Guidelines.
+ */
+function AnimatedBiometricButton({
+  biometricType,
+  onPress,
+  loading,
+}: BiometricButtonProps) {
+  const pulseAnim = useRef(new Animated.Value(0)).current;
+  const pressScale = useRef(new Animated.Value(1)).current;
+
+  // Gentle, calming ambient sensor breath (3600ms cycle)
+  useEffect(() => {
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 1800,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0,
+          duration: 1800,
+          easing: Easing.inOut(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    pulseLoop.start();
+    return () => pulseLoop.stop();
+  }, [pulseAnim]);
+
+  // Tactile haptic-style depression physics
+  const handlePressIn = () => {
+    Animated.spring(pressScale, {
+      toValue: 0.97,
+      useNativeDriver: true,
+      speed: 40,
+      bounciness: 3,
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    Animated.spring(pressScale, {
+      toValue: 1,
+      useNativeDriver: true,
+      speed: 30,
+      bounciness: 3,
+    }).start();
+  };
+
+  // Interpolate subtle, realistic micro-movements
+  const haloScale = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.15],
+  });
+
+  const haloOpacity = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.25, 0.7],
+  });
+
+  const iconOpacity = pulseAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.85, 1.0],
+  });
+
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      disabled={loading}
+    >
+      <Animated.View
+        style={[
+          styles.biometricCard,
+          { transform: [{ scale: pressScale }] },
+        ]}
+      >
+        <View style={styles.biometricIconWrapper}>
+          {/* Subtle ambient sensor breathing halo */}
+          <Animated.View
+            style={[
+              styles.biometricHalo,
+              {
+                transform: [{ scale: haloScale }],
+                opacity: haloOpacity,
+              },
+            ]}
+          />
+          <View style={styles.biometricIconBadge}>
+            <Animated.View style={{ opacity: iconOpacity }}>
+              <MaterialCommunityIcons
+                name={
+                  biometricType === 'Face ID'
+                    ? 'face-recognition'
+                    : 'fingerprint'
+                }
+                size={28}
+                color="#38BDF8"
+              />
+            </Animated.View>
+          </View>
+        </View>
+
+        <View style={styles.biometricTextCol}>
+          <Text style={styles.biometricCardTitle}>
+            {biometricType === 'Face ID'
+              ? 'Unlock with Face ID'
+              : 'Unlock with Fingerprint'}
+          </Text>
+          <Text style={styles.biometricCardSub}>
+            {biometricType === 'Face ID'
+              ? 'Glance at camera to unlock'
+              : 'Touch sensor for instant vault entry'}
+          </Text>
+        </View>
+
+        {loading ? (
+          <ActivityIndicator size="small" color="#38BDF8" />
+        ) : (
+          <Ionicons name="chevron-forward" size={18} color="#64748B" />
+        )}
+      </Animated.View>
+    </Pressable>
+  );
+}
+
 export default function LoginScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const {
     login,
     loginWithBiometrics,
@@ -33,7 +178,7 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  // Load last user email if available
+  // Pre-load last authenticated email if available
   useEffect(() => {
     biometricService.getLastUserEmail().then((savedEmail) => {
       if (savedEmail) {
@@ -71,7 +216,7 @@ export default function LoginScreen() {
     try {
       await login(email.trim(), password);
 
-      // If device supports biometrics and user hasn't enabled yet, offer fast unlock opt-in
+      // Offer biometric fast-unlock opt-in if supported on phone and not yet enabled
       if (
         biometricCapability.hasHardware &&
         biometricCapability.isEnrolled &&
@@ -106,21 +251,39 @@ export default function LoginScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        {/* Header Logo */}
-        <View style={styles.header}>
-          <Image
-            source={require('../assets/Logo.png')}
-            style={styles.brandLogo}
-            resizeMode="contain"
-          />
-          <Text style={styles.title}>Unlock Your Vault</Text>
-          <Text style={styles.subtitle}>Enter your sovereign credentials</Text>
-        </View>
+    <View style={styles.container}>
+      <StatusBar style="dark" />
+      {/* Top-to-bottom contrast gradient: luminous sky at top for dark navy logo, fading smoothly to vault obsidian */}
+      <LinearGradient
+        colors={['#E0F2FE', '#BAE6FD', '#1E3A5F', '#0C182C', '#070B14']}
+        locations={[0, 0.16, 0.30, 0.45, 0.85]}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+      <KeyboardAvoidingView
+        style={styles.keyboardView}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingTop: Math.max(insets.top + 20, 48),
+              paddingBottom: Math.max(insets.bottom + 24, 36),
+            },
+          ]}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Header Logo: Pure Lifinory_Logo on luminous top gradient, NO rounded or border box */}
+          <View style={styles.header}>
+            <Image
+              source={require('../assets/Lifinory_Logo.png')}
+              style={styles.brandLogo}
+              resizeMode="contain"
+            />
+            <Text style={styles.title}>Unlock Your Vault</Text>
+            <Text style={styles.subtitle}>Enter your sovereign credentials</Text>
+          </View>
 
         {/* Error Alert */}
         {errorMessage ? (
@@ -193,7 +356,7 @@ export default function LoginScreen() {
             )}
           </TouchableOpacity>
 
-          {/* Quick Biometric Unlock (Realistic iOS Face ID / Fingerprint) */}
+          {/* Realistic Micro-Animated Biometric Quick Unlock */}
           {biometricCapability.hasHardware &&
             biometricCapability.isEnrolled &&
             isBiometricsEnabled && (
@@ -204,37 +367,11 @@ export default function LoginScreen() {
                   <View style={styles.biometricDividerLine} />
                 </View>
 
-                <TouchableOpacity
-                  style={styles.biometricCard}
+                <AnimatedBiometricButton
+                  biometricType={biometricCapability.biometricType}
                   onPress={handleBiometricUnlock}
-                  disabled={loading}
-                  activeOpacity={0.8}
-                >
-                  <View style={styles.biometricIconBadge}>
-                    <MaterialCommunityIcons
-                      name={
-                        biometricCapability.biometricType === 'Face ID'
-                          ? 'face-recognition'
-                          : 'fingerprint'
-                      }
-                      size={28}
-                      color="#38BDF8"
-                    />
-                  </View>
-                  <View style={styles.biometricTextCol}>
-                    <Text style={styles.biometricCardTitle}>
-                      {biometricCapability.biometricType === 'Face ID'
-                        ? 'Unlock with Face ID'
-                        : 'Unlock with Fingerprint'}
-                    </Text>
-                    <Text style={styles.biometricCardSub}>
-                      {biometricCapability.biometricType === 'Face ID'
-                        ? 'Glance at camera to unlock'
-                        : 'Touch sensor for instant vault entry'}
-                    </Text>
-                  </View>
-                  <Ionicons name="chevron-forward" size={18} color="#64748B" />
-                </TouchableOpacity>
+                  loading={loading}
+                />
               </View>
             )}
         </View>
@@ -247,6 +384,7 @@ export default function LoginScreen() {
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -255,31 +393,38 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#070B14',
   },
+  keyboardView: {
+    flex: 1,
+  },
   scrollContent: {
     flexGrow: 1,
-    justifyContent: 'center',
     paddingHorizontal: 24,
-    paddingVertical: 40,
   },
   header: {
     alignItems: 'center',
-    marginBottom: 32,
+    marginBottom: 28,
   },
   brandLogo: {
-    width: 220,
-    height: 75,
-    marginBottom: 16,
+    width: 260,
+    height: 88,
+    marginBottom: 28,
   },
   title: {
     fontSize: 24,
     fontWeight: '800',
     color: '#FFFFFF',
     letterSpacing: 1,
+    textShadowColor: 'rgba(7, 11, 20, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 8,
   },
   subtitle: {
     fontSize: 14,
-    color: '#94A3B8',
+    color: '#CBD5E1',
     marginTop: 6,
+    textShadowColor: 'rgba(7, 11, 20, 0.75)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
   },
   errorBox: {
     flexDirection: 'row',
@@ -372,7 +517,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
   },
   biometricSection: {
-    marginTop: 20,
+    marginTop: 22,
   },
   biometricDividerRow: {
     flexDirection: 'row',
@@ -394,18 +539,33 @@ const styles = StyleSheet.create({
   biometricCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    backgroundColor: 'rgba(15, 23, 42, 0.88)',
     borderWidth: 1.5,
     borderColor: 'rgba(56, 189, 248, 0.35)',
     borderRadius: 16,
-    paddingVertical: 12,
+    paddingVertical: 14,
     paddingHorizontal: 16,
     gap: 14,
     shadowColor: '#38BDF8',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 10,
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
     elevation: 4,
+  },
+  biometricIconWrapper: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 48,
+    height: 48,
+  },
+  biometricHalo: {
+    position: 'absolute',
+    width: 46,
+    height: 46,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#38BDF8',
   },
   biometricIconBadge: {
     width: 44,
