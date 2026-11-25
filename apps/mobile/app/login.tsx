@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,20 +10,54 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../src/context/AuthContext';
+import { biometricService } from '../src/services/biometricService';
 import { Ionicons } from '@expo/vector-icons';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login } = useAuth();
+  const {
+    login,
+    loginWithBiometrics,
+    isBiometricsEnabled,
+    biometricCapability,
+    setBiometricsPreference,
+  } = useAuth();
 
   const [email, setEmail] = useState('manojemorite@gmail.com');
   const [password, setPassword] = useState('ManojRaj@1');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  // Load last user email if available
+  useEffect(() => {
+    biometricService.getLastUserEmail().then((savedEmail) => {
+      if (savedEmail) {
+        setEmail(savedEmail);
+      }
+    });
+  }, []);
+
+  const handleBiometricUnlock = async () => {
+    setLoading(true);
+    setErrorMessage('');
+    try {
+      const ok = await loginWithBiometrics();
+      if (ok) {
+        router.replace('/(tabs)/vault');
+      } else {
+        setErrorMessage('Biometric verification cancelled or unavailable. Please use password.');
+      }
+    } catch {
+      setErrorMessage('Biometric verification failed.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
@@ -36,7 +70,34 @@ export default function LoginScreen() {
 
     try {
       await login(email.trim(), password);
-      router.replace('/(tabs)/vault');
+
+      // If device supports biometrics and user hasn't enabled yet, offer fast unlock opt-in
+      if (
+        biometricCapability.hasHardware &&
+        biometricCapability.isEnrolled &&
+        !isBiometricsEnabled
+      ) {
+        Alert.alert(
+          `Enable ${biometricCapability.biometricType} Unlock?`,
+          `Would you like to use ${biometricCapability.biometricType} for instant, sovereign access next time?`,
+          [
+            {
+              text: 'Not Now',
+              style: 'cancel',
+              onPress: () => router.replace('/(tabs)/vault'),
+            },
+            {
+              text: 'Enable',
+              onPress: async () => {
+                await setBiometricsPreference(true);
+                router.replace('/(tabs)/vault');
+              },
+            },
+          ]
+        );
+      } else {
+        router.replace('/(tabs)/vault');
+      }
     } catch (err: any) {
       setErrorMessage(err.message || 'Login failed. Please check credentials.');
     } finally {
@@ -133,6 +194,31 @@ export default function LoginScreen() {
               <Text style={styles.submitButtonText}>ACCESS VAULT</Text>
             )}
           </TouchableOpacity>
+
+          {/* Quick Biometric Unlock Button */}
+          {biometricCapability.hasHardware &&
+            biometricCapability.isEnrolled &&
+            isBiometricsEnabled && (
+              <TouchableOpacity
+                style={styles.biometricButton}
+                onPress={handleBiometricUnlock}
+                disabled={loading}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name={
+                    biometricCapability.biometricType === 'Face ID'
+                      ? 'scan-outline'
+                      : 'finger-print'
+                  }
+                  size={22}
+                  color="#38BDF8"
+                />
+                <Text style={styles.biometricButtonText}>
+                  UNLOCK WITH {biometricCapability.biometricType.toUpperCase()}
+                </Text>
+              </TouchableOpacity>
+            )}
         </View>
 
         {/* Footer */}
@@ -281,6 +367,29 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     letterSpacing: 1.2,
+  },
+  biometricButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    borderWidth: 1.5,
+    borderColor: '#38BDF8',
+    height: 52,
+    borderRadius: 12,
+    marginTop: 14,
+    shadowColor: '#38BDF8',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  biometricButtonText: {
+    color: '#38BDF8',
+    fontSize: 14,
+    fontWeight: '700',
+    letterSpacing: 1,
   },
   footer: {
     alignItems: 'center',

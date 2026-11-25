@@ -20,20 +20,33 @@ const videoSource = require('../assets/splash.mp4');
 export default function SplashScreenPureVideo() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { token, isLoading } = useAuth();
+  const { token, isLoading, isBiometricsEnabled, loginWithBiometrics } = useAuth();
   const hasNavigated = useRef(false);
 
-  // Safe navigation function
-  const navigateNext = useCallback(() => {
+  // Safe navigation function with Biometric verification
+  const navigateNext = useCallback(async () => {
     if (hasNavigated.current) return;
     hasNavigated.current = true;
 
     if (!isLoading && token) {
+      if (isBiometricsEnabled) {
+        // Enforce biometric challenge on app open
+        const success = await loginWithBiometrics();
+        if (success) {
+          router.replace('/(tabs)/vault');
+          return;
+        }
+        // Cancelled or failed -> fallback to password login screen
+        router.replace('/login');
+        return;
+      }
+
       router.replace('/(tabs)/vault');
-    } else {
-      router.replace('/login');
+      return;
     }
-  }, [token, isLoading, router]);
+
+    router.replace('/login');
+  }, [token, isLoading, isBiometricsEnabled, loginWithBiometrics, router]);
 
   // Video Player (single play, no loop so playToEnd fires naturally)
   const player = useVideoPlayer(videoSource, (p) => {

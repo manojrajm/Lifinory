@@ -2,28 +2,43 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { api, UserProfile } from '../services/api';
+import { biometricService, BiometricCapability } from '../services/biometricService';
 
 interface AuthContextType {
   token: string | null;
   user: UserProfile | null;
   isLoading: boolean;
+  biometricCapability: BiometricCapability;
+  isBiometricsEnabled: boolean;
   login: (email: string, password: string) => Promise<void>;
+  loginWithBiometrics: () => Promise<boolean>;
+  setBiometricsPreference: (enabled: boolean) => Promise<boolean>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
+
+const defaultBiometricCapability: BiometricCapability = {
+  hasHardware: false,
+  isEnrolled: false,
+  biometricType: 'None',
+};
 
 const AuthContext = createContext<AuthContextType>({
   token: null,
   user: null,
   isLoading: true,
+  biometricCapability: defaultBiometricCapability,
+  isBiometricsEnabled: false,
   login: async () => {},
+  loginWithBiometrics: async () => false,
+  setBiometricsPreference: async () => false,
   logout: async () => {},
   refreshProfile: async () => {},
 });
 
 const TOKEN_KEY = 'lifnory_auth_token';
 
-// Web localStorage safe fallback
+// Safe secure storage
 const secureStorage = {
   async getItem(key: string): Promise<string | null> {
     if (Platform.OS === 'web') {
@@ -51,18 +66,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [biometricCapability, setBiometricCapability] = useState<BiometricCapability>(defaultBiometricCapability);
+  const [isBiometricsEnabled, setIsBiometricsEnabled] = useState<boolean>(false);
 
   useEffect(() => {
-    loadStoredSession();
+    initAuthAndBiometrics();
   }, []);
 
-  const loadStoredSession = async () => {
+  const initAuthAndBiometrics = async () => {
     try {
+      // 1. Check Biometric capabilities
+      const capabilities = await biometricService.checkCapabilities();
+      setBiometricCapability(capabilities);
+
+      const biometricsEnabled = await biometricService.isBiometricsEnabled();
+      setIsBiometricsEnabled(biometricsEnabled);
+
+      // 2. Load stored session
       const storedToken = await secureStorage.getItem(TOKEN_KEY);
       if (storedToken) {
         setToken(storedToken);
-        const profile = await api.getCurrentUser(storedToken);
-        setUser(profile);
+        try {
+          const profile = await api.getCurrentUser(storedToken);
+          setUser(profile);
+        } catch {
+          // Token expired or invalid
+          await secureStorage.deleteItem(TOKEN_KEY);
+          setToken(null);
+          setUser(null);
+        }
       }
     } catch {
       await secureStorage.deleteItem(TOKEN_KEY);
@@ -80,10 +112,61 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await secureStorage.setItem(TOKEN_KEY, authRes.accessToken);
       setToken(authRes.accessToken);
 
+      await biometricService.saveLastUserEmail(email.trim());
+
+      // If user had previously enabled biometrics, re-sync the fresh token
+      if (isBiometricsEnabled) {
+        await biometricService.setBiometricsEnabled(true, authRes.accessToken);
+      }
+
       const profile = await api.getCurrentUser(authRes.accessToken);
       setUser(profile);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const loginWithBiometrics = async (): Promise<boolean> => {
+    try {
+      const authenticated = await biometricService.authenticate('Unlock Lifnory Sovereign Vault');
+      if (!authenticated) return false;
+
+      const storedToken =
+        (await biometricService.getBiometricToken()) || (await secureStorage.getItem(TOKEN_KEY));
+      if (!storedToken) return false;
+
+      setIsLoading(true);
+      try {
+        const profile = await api.getCurrentUser(storedToken);
+        setToken(storedToken);
+        setUser(profile);
+        return true;
+      } catch {
+        // Expired token
+        return false;
+      } finally {
+        setIsLoading(false);
+      }
+    } catch {
+      return false;
+    }
+  };
+
+  const setBiometricsPreference = async (enabled: boolean): Promise<boolean> => {
+    if (enabled) {
+      // Prompt user to verify biometric ownership before enabling
+      const confirmed = await biometricService.authenticate(
+        'Verify identity to enable biometric unlock'
+      );
+      if (!confirmed) return false;
+
+      await biometricService.setBiometricsEnabled(true, token || undefined);
+      setIsBiometricsEnabled(true);
+      return true;
+    } else {
+      await biometricService.setBiometricsEnabled(false);
+      setIsBiometricsEnabled(false);
+      return true;
     }
   };
 
@@ -102,7 +185,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ token, user, isLoading, login, logout, refreshProfile }}>
+    <AuthContext.Provider
+      value={{
+        token,
+        user,
+        isLoading,
+        biometricCapability,
+        isBiometricsEnabled,
+        login,
+        loginWithBiometrics,
+        setBiometricsPreference,
+        logout,
+        refreshProfile,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

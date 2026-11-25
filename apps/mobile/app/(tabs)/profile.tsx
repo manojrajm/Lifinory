@@ -1,16 +1,41 @@
-import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Switch, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 
 export default function ProfileScreen() {
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const {
+    user,
+    logout,
+    isBiometricsEnabled,
+    biometricCapability,
+    setBiometricsPreference,
+  } = useAuth();
+  const [biometricToggling, setBiometricToggling] = useState(false);
 
   const handleLogout = async () => {
     await logout();
     router.replace('/login');
+  };
+
+  const handleToggleBiometrics = async (val: boolean) => {
+    if (!biometricCapability.hasHardware || !biometricCapability.isEnrolled) {
+      Alert.alert(
+        'Biometrics Unavailable',
+        'Your device does not have enrolled fingerprints or facial recognition. Please enroll them in device settings first.'
+      );
+      return;
+    }
+
+    setBiometricToggling(true);
+    const success = await setBiometricsPreference(val);
+    setBiometricToggling(false);
+
+    if (!success && val) {
+      Alert.alert('Verification Failed', 'Could not verify biometric credentials.');
+    }
   };
 
   return (
@@ -40,12 +65,48 @@ export default function ProfileScreen() {
         </View>
       </View>
 
-      {/* Settings Placeholders */}
+      {/* Security Settings */}
       <View style={styles.settingsGroup}>
-        <View style={styles.settingItem}>
-          <Ionicons name="finger-print" size={20} color="#64748B" />
-          <Text style={styles.settingText}>Biometric Face ID / Fingerprint</Text>
-          <Text style={styles.devBadge}>Dev</Text>
+        {/* Biometric Toggle */}
+        <View style={styles.settingItemWithToggle}>
+          <View style={styles.settingLeft}>
+            <View
+              style={[
+                styles.iconBadge,
+                isBiometricsEnabled && styles.iconBadgeActive,
+              ]}
+            >
+              <Ionicons
+                name={
+                  biometricCapability.biometricType === 'Face ID'
+                    ? 'scan-outline'
+                    : 'finger-print'
+                }
+                size={20}
+                color={isBiometricsEnabled ? '#38BDF8' : '#64748B'}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingTitle}>
+                {biometricCapability.biometricType !== 'None'
+                  ? biometricCapability.biometricType
+                  : 'Biometric'}{' '}
+                Unlock
+              </Text>
+              <Text style={styles.settingSubtitle}>
+                {isBiometricsEnabled
+                  ? 'Active • Fast sovereign access'
+                  : 'Disabled • Tap toggle to enable'}
+              </Text>
+            </View>
+          </View>
+          <Switch
+            value={isBiometricsEnabled}
+            onValueChange={handleToggleBiometrics}
+            disabled={biometricToggling}
+            trackColor={{ false: '#1E293B', true: '#0284C7' }}
+            thumbColor={isBiometricsEnabled ? '#38BDF8' : '#64748B'}
+          />
         </View>
 
         <View style={styles.settingItem}>
@@ -168,6 +229,42 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#1E293B',
     gap: 12,
+  },
+  settingItemWithToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E293B',
+    gap: 12,
+  },
+  settingLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  iconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: 'rgba(100, 116, 139, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconBadgeActive: {
+    backgroundColor: 'rgba(56, 189, 248, 0.15)',
+  },
+  settingTitle: {
+    color: '#E2E8F0',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  settingSubtitle: {
+    color: '#94A3B8',
+    fontSize: 11,
+    marginTop: 2,
   },
   settingText: {
     color: '#E2E8F0',
