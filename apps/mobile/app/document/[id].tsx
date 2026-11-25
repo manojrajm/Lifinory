@@ -15,6 +15,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import {
@@ -176,6 +177,11 @@ export default function DocumentViewerScreen() {
 
   return (
     <View style={styles.container}>
+      <LinearGradient
+        colors={['#050B16', '#0A1830', '#040914']}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
       {/* Top Bar */}
       <View style={[styles.topBar, { paddingTop: Math.max(insets.top + 10, 48) }]}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
@@ -284,10 +290,19 @@ export default function DocumentViewerScreen() {
             ) : null}
           </View>
 
-          {/* Action Buttons */}
+          {/* Action Buttons: Open Preview + Download/Share */}
           <View style={styles.actionsRow}>
             <TouchableOpacity
-              style={styles.actionPrimaryBtn}
+              style={[styles.actionBtnHalf, styles.actionSecondaryBtn]}
+              onPress={handlePreviewNative}
+              disabled={downloading || deleting}
+            >
+              <Ionicons name="eye-outline" size={18} color="#38BDF8" />
+              <Text style={styles.actionSecondaryText}>OPEN PREVIEW</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.actionBtnHalf, styles.actionPrimaryBtn]}
               onPress={handleShareOrSave}
               disabled={downloading || deleting}
             >
@@ -295,8 +310,8 @@ export default function DocumentViewerScreen() {
                 <ActivityIndicator color="#FFFFFF" size="small" />
               ) : (
                 <>
-                  <Ionicons name="download-outline" size={18} color="#FFFFFF" />
-                  <Text style={styles.actionPrimaryText}>DOWNLOAD / SHARE</Text>
+                  <Ionicons name="share-social-outline" size={18} color="#FFFFFF" />
+                  <Text style={styles.actionPrimaryText}>SHARE / SAVE</Text>
                 </>
               )}
             </TouchableOpacity>
@@ -485,22 +500,38 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   actionsRow: {
+    flexDirection: 'row',
+    gap: 10,
     marginBottom: 12,
   },
-  actionPrimaryBtn: {
+  actionBtnHalf: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#0284C7',
+    gap: 7,
     height: 50,
     borderRadius: 12,
   },
+  actionSecondaryBtn: {
+    backgroundColor: 'rgba(14, 165, 233, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.45)',
+  },
+  actionSecondaryText: {
+    color: '#38BDF8',
+    fontSize: 12.5,
+    fontWeight: '700',
+    letterSpacing: 0.6,
+  },
+  actionPrimaryBtn: {
+    backgroundColor: '#0284C7',
+  },
   actionPrimaryText: {
     color: '#FFFFFF',
-    fontSize: 13.5,
+    fontSize: 12.5,
     fontWeight: '700',
-    letterSpacing: 0.8,
+    letterSpacing: 0.6,
   },
   deleteBtn: {
     flexDirection: 'row',

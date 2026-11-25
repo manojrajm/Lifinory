@@ -12,7 +12,7 @@ import {
   Platform,
   Image,
 } from 'react-native';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
@@ -34,6 +34,7 @@ const DOC_TYPE_PRESETS = ['PASSPORT', 'ID_CARD', 'INSURANCE', 'TAX', 'MEDICAL', 
 
 export default function UploadScreen() {
   const router = useRouter();
+  const { categoryId: initialCategoryId } = useLocalSearchParams<{ categoryId?: string }>();
   const insets = useSafeAreaInsets();
   const { token } = useAuth();
 
@@ -55,11 +56,13 @@ export default function UploadScreen() {
       if (!token) return;
       api.getCategories(token).then((list) => {
         setCategories(list);
-        if (list.length > 0 && !selectedCategoryId) {
+        if (initialCategoryId && list.some((c) => c.id === initialCategoryId)) {
+          setSelectedCategoryId(initialCategoryId);
+        } else if (list.length > 0 && !selectedCategoryId) {
           setSelectedCategoryId(list[0].id);
         }
       });
-    }, [token])
+    }, [token, initialCategoryId])
   );
 
   const computeSha256 = async (uri: string): Promise<string | undefined> => {

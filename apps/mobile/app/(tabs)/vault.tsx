@@ -16,31 +16,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import { api, VaultCategory, VaultDocument, formatBytes } from '../../src/services/api';
+import { CATEGORY_ORDER, CATEGORY_IMAGES } from '../../src/constants/categories';
 
 const FIVE_GB_BYTES = 5 * 1024 * 1024 * 1024;
-
-// Preserve exact visual grid order from mockup; extra categories expand on "View All ->"
-const CATEGORY_ORDER = [
-  'finance',
-  'health',
-  'insurance',
-  'legal',
-  'identity',
-  'property',
-  'digital',
-  'travel',
-];
-
-const CATEGORY_IMAGES: Record<string, any> = {
-  finance: require('../../assets/Cards/Finance.jpeg'),
-  health: require('../../assets/Cards/health.jpeg'),
-  insurance: require('../../assets/Cards/Insurance&Pollicies.jpeg'),
-  legal: require('../../assets/Cards/Legal identity.jpeg'),
-  identity: require('../../assets/Cards/personal Identity.jpeg'),
-  property: require('../../assets/Cards/Property and vehicles.jpeg'),
-  digital: require('../../assets/Cards/Digital.jpeg'),
-  travel: require('../../assets/Cards/Travels&Visas.jpeg'),
-};
 
 function formatUploadDate(isoDate?: string): string {
   if (!isoDate) return 'Recently';
@@ -373,7 +351,12 @@ export default function VaultHomeScreen() {
               <TouchableOpacity
                 key={cat.id}
                 style={[styles.categoryCard, isSelected && styles.categoryCardSelected]}
-                onPress={() => setSelectedCategoryId(isSelected ? null : cat.id)}
+                onPress={() =>
+                  router.push({
+                    pathname: '/category/[id]',
+                    params: { id: cat.id, slug: cat.slug, name: cat.name },
+                  })
+                }
                 activeOpacity={0.86}
               >
                 <ImageBackground
