@@ -1,5 +1,6 @@
 package com.lifnory.shared.storage;
 
+import java.net.URI;
 import java.time.Duration;
 
 /**
@@ -14,6 +15,13 @@ public interface ObjectStorage {
     UploadAuthorization createUploadAuthorization(String objectKey, String contentType, long contentLength);
 
     /**
+     * Creates a short-lived pre-signed PUT URL using an explicit client-reachable public endpoint override.
+     */
+    default UploadAuthorization createUploadAuthorization(String objectKey, String contentType, long contentLength, URI publicEndpointOverride) {
+        return createUploadAuthorization(objectKey, contentType, contentLength);
+    }
+
+    /**
      * Inspects stored object metadata and existence without downloading the payload.
      */
     StoredObjectHead head(String objectKey);
@@ -22,6 +30,13 @@ public interface ObjectStorage {
      * Generates a short-lived pre-signed GET URL for secure document viewing/downloading.
      */
     DownloadAuthorization createDownloadAuthorization(String objectKey, Duration validity);
+
+    /**
+     * Generates a short-lived pre-signed GET URL using an explicit client-reachable public endpoint override.
+     */
+    default DownloadAuthorization createDownloadAuthorization(String objectKey, Duration validity, URI publicEndpointOverride) {
+        return createDownloadAuthorization(objectKey, validity);
+    }
 
     /**
      * Deletes an object from storage.

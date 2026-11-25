@@ -1,12 +1,38 @@
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+import { File, UploadType } from 'expo-file-system';
 
-// Auto-detect IP address: LAN IP for physical device, localhost for web/emulator
-export const API_BASE_URL = Platform.select({
-  web: 'http://localhost:8085/api/v1',
-  android: 'http://192.168.0.111:8085/api/v1',
-  ios: 'http://192.168.0.111:8085/api/v1',
-  default: 'http://192.168.0.111:8085/api/v1',
-});
+/**
+ * Dynamically resolves the backend API base URL.
+ * Uses the active Metro host IP from Expo Constants so DHCP IP changes
+ * on the local Wi-Fi network never break physical-device connectivity.
+ */
+function resolveApiBaseUrl(): string {
+  if (Platform.OS === 'web') {
+    return 'http://localhost:8085/api/v1';
+  }
+
+  const hostUri =
+    Constants.expoConfig?.hostUri ||
+    (Constants as unknown as { manifest2?: { extra?: { expoGo?: { debuggerHost?: string } } } })
+      .manifest2?.extra?.expoGo?.debuggerHost;
+
+  if (hostUri && typeof hostUri === 'string') {
+    const hostIp = hostUri.split(':')[0];
+    if (
+      hostIp &&
+      hostIp !== 'localhost' &&
+      hostIp !== '127.0.0.1' &&
+      !hostIp.includes('exp.direct')
+    ) {
+      return `http://${hostIp}:8085/api/v1`;
+    }
+  }
+
+  return 'http://192.168.1.8:8085/api/v1';
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 export interface UserProfile {
   id: string;
@@ -38,12 +64,106 @@ export interface VaultDocument {
   createdAt: string;
 }
 
+export interface DocumentDetailResponse {
+  id: string;
+  vaultId: string;
+  categoryId?: string;
+  displayName: string;
+  description?: string;
+  documentType: string;
+  issueDate?: string;
+  expiryDate?: string;
+  status: string;
+  currentVersionNumber: number;
+  originalFilename?: string;
+  contentType?: string;
+  sizeBytes: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InitiateUploadPayload {
+  displayName: string;
+  documentType: string;
+  description?: string;
+  categoryId?: string;
+  originalFilename: string;
+  contentType: string;
+  sizeBytes: number;
+  issueDate?: string;
+  expiryDate?: string;
+}
+
+export interface InitiateUploadResponse {
+  documentId: string;
+  versionId: string;
+  objectKey: string;
+  uploadUrl: string;
+  httpMethod: string;
+  requiredHeaders: Record<string, string>;
+  expiresAt: string;
+}
+
+export interface DownloadAuthorization {
+  objectKey: string;
+  downloadUrl: string;
+  expiresAt: string;
+}
+
 export interface LoginResponse {
   accessToken: string;
   tokenType: string;
   userId: string;
   vaultId: string;
   expiresIn: number;
+}
+
+/**
+ * Formats byte count into a human-readable string (e.g., "1.4 MB", "420 KB").
+ */
+export function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const value = bytes / Math.pow(1024, i);
+  return `${i === 0 ? value : value.toFixed(1)} ${units[i]}`;
+}
+
+async function uploadViaXhr(
+  uploadUrl: string,
+  fileUri: string,
+  requiredHeaders: Record<string, string>,
+  onProgress?: (percent: number) => void
+): Promise<void> {
+  const fileRes = await fetch(fileUri);
+  const blob = await fileRes.blob();
+
+  await new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', uploadUrl);
+
+    Object.entries(requiredHeaders || {}).forEach(([key, val]) => {
+      xhr.setRequestHeader(key, val);
+    });
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(100);
+        resolve();
+      } else {
+        reject(new Error(`Direct S3 upload failed with HTTP ${xhr.status}`));
+      }
+    };
+
+    xhr.onerror = () => reject(new Error('Network error during Direct-to-S3 upload'));
+    xhr.send(blob);
+  });
 }
 
 export const api = {
@@ -65,7 +185,7 @@ export const api = {
   async getCurrentUser(token: string): Promise<UserProfile> {
     const res = await fetch(`${API_BASE_URL}/users/me`, {
       headers: {
-        'Authorization': `Bearer ${token}`,
+        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
     });
@@ -80,7 +200,7 @@ export const api = {
   async getCategories(token: string): Promise<VaultCategory[]> {
     const res = await fetch(`${API_BASE_URL}/vault/categories`, {
       headers: {
-        'Authorization': `Bearer ${token}`,
+        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
     });
@@ -89,15 +209,152 @@ export const api = {
     return res.json();
   },
 
-  async getDocuments(token: string): Promise<VaultDocument[]> {
-    const res = await fetch(`${API_BASE_URL}/documents`, {
+  async getDocuments(token: string, categoryId?: string): Promise<VaultDocument[]> {
+    const query = categoryId ? `?categoryId=${encodeURIComponent(categoryId)}` : '';
+    const res = await fetch(`${API_BASE_URL}/documents${query}`, {
       headers: {
-        'Authorization': `Bearer ${token}`,
+        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
     });
 
     if (!res.ok) return [];
     return res.json();
+  },
+
+  async initiateUpload(
+    token: string,
+    payload: InitiateUploadPayload
+  ): Promise<InitiateUploadResponse> {
+    const res = await fetch(`${API_BASE_URL}/documents/upload-sessions`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || 'Could not initiate upload session');
+    }
+
+    return res.json();
+  },
+
+  /**
+   * Streams raw binary directly from the device to MinIO/S3 via pre-signed PUT URL.
+   */
+  async uploadBinaryToS3(
+    uploadUrl: string,
+    fileUri: string,
+    requiredHeaders: Record<string, string>,
+    onProgress?: (percent: number) => void
+  ): Promise<void> {
+    if (Platform.OS === 'web') {
+      await uploadViaXhr(uploadUrl, fileUri, requiredHeaders, onProgress);
+      return;
+    }
+
+    if (uploadUrl.includes('://127.0.0.1:') || uploadUrl.includes('://localhost:')) {
+      throw new Error(
+        'Backend returned a localhost MinIO URL. Restart the Spring Boot API server so LAN pre-signing is active.'
+      );
+    }
+
+    try {
+      const localFile = new File(fileUri);
+      const task = localFile.createUploadTask(uploadUrl, {
+        httpMethod: 'PUT',
+        uploadType: UploadType.BINARY_CONTENT,
+        headers: requiredHeaders,
+        onProgress: ({ bytesSent, totalBytes }) => {
+          if (totalBytes > 0) {
+            onProgress?.(Math.min(100, Math.round((bytesSent / totalBytes) * 100)));
+          }
+        },
+      });
+
+      const result = await task.uploadAsync();
+      if (result.status < 200 || result.status >= 300) {
+        throw new Error(`Direct S3 upload failed with HTTP ${result.status}`);
+      }
+      onProgress?.(100);
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (msg.includes('permission') || msg.includes('READ')) {
+        // Fallback for Expo Go scoped filesystem cache paths
+        await uploadViaXhr(uploadUrl, fileUri, requiredHeaders, onProgress);
+        return;
+      }
+      throw err;
+    }
+  },
+
+  async completeUpload(
+    token: string,
+    documentId: string,
+    checksumSha256?: string
+  ): Promise<DocumentDetailResponse> {
+    const res = await fetch(`${API_BASE_URL}/documents/${documentId}/complete`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ checksumSha256: checksumSha256 || null }),
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || 'Upload verification failed on server');
+    }
+
+    return res.json();
+  },
+
+  async getDocument(token: string, documentId: string): Promise<DocumentDetailResponse> {
+    const res = await fetch(`${API_BASE_URL}/documents/${documentId}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    if (!res.ok) {
+      throw new Error('Failed to load document metadata');
+    }
+
+    return res.json();
+  },
+
+  async getDownloadUrl(token: string, documentId: string): Promise<DownloadAuthorization> {
+    const res = await fetch(`${API_BASE_URL}/documents/${documentId}/download-url`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    if (!res.ok) {
+      throw new Error('Could not obtain secure S3 download authorization');
+    }
+
+    return res.json();
+  },
+
+  async deleteDocument(token: string, documentId: string): Promise<void> {
+    const res = await fetch(`${API_BASE_URL}/documents/${documentId}`, {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || 'Failed to delete document');
+    }
   },
 };

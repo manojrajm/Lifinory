@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -47,6 +48,16 @@ public class DocumentService {
      */
     @Transactional
     public InitiateUploadResponse initiateUpload(UUID userId, UUID vaultId, InitiateUploadRequest request) {
+        return initiateUpload(userId, vaultId, request, null);
+    }
+
+    @Transactional
+    public InitiateUploadResponse initiateUpload(
+            UUID userId,
+            UUID vaultId,
+            InitiateUploadRequest request,
+            URI publicEndpointOverride
+    ) {
         UUID versionId = UUID.randomUUID();
         // Opaque object key: vault-objects/{vaultId}/{randomUuid}/{versionId}.blob
         String objectKey = String.format("vault-objects/%s/%s/%s.blob", vaultId, UUID.randomUUID(), versionId);
@@ -76,7 +87,8 @@ public class DocumentService {
         UploadAuthorization uploadAuth = objectStorage.createUploadAuthorization(
                 objectKey,
                 request.contentType(),
-                request.sizeBytes()
+                request.sizeBytes(),
+                publicEndpointOverride
         );
 
         log.info("Initiated upload session for doc '{}' (ID: {}). ObjectKey: {}",
@@ -139,6 +151,16 @@ public class DocumentService {
      */
     @Transactional(readOnly = true)
     public DownloadAuthorization getDownloadAuthorization(UUID userId, UUID vaultId, UUID documentId) {
+        return getDownloadAuthorization(userId, vaultId, documentId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public DownloadAuthorization getDownloadAuthorization(
+            UUID userId,
+            UUID vaultId,
+            UUID documentId,
+            URI publicEndpointOverride
+    ) {
         Document doc = documentRepository.findByIdAndVaultIdAndDeletedAtIsNull(documentId, vaultId)
                 .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
 
@@ -149,7 +171,33 @@ public class DocumentService {
         DocumentVersion version = documentVersionRepository.findById(doc.getCurrentVersionId())
                 .orElseThrow(() -> new IllegalStateException("Current document version not found"));
 
-        return objectStorage.createDownloadAuthorization(version.getObjectKey(), Duration.ofMinutes(15));
+        return objectStorage.createDownloadAuthorization(version.getObjectKey(), Duration.ofMinutes(15), publicEndpointOverride);
+    }
+
+    /**
+     * Soft-deletes a document in PostgreSQL and removes its binary object from S3/MinIO storage.
+     */
+    @Transactional
+    public void deleteDocument(UUID userId, UUID vaultId, UUID documentId) {
+        Document doc = documentRepository.findByIdAndVaultIdAndDeletedAtIsNull(documentId, vaultId)
+                .orElseThrow(() -> new IllegalArgumentException("Document not found: " + documentId));
+
+        UUID versionId = doc.getCurrentVersionId();
+        doc.setStatus(DocumentStatus.DELETED);
+        doc.setDeletedAt(Instant.now());
+        doc.setUpdatedAt(Instant.now());
+        documentRepository.save(doc);
+
+        if (versionId != null) {
+            documentVersionRepository.findById(versionId).ifPresent(v -> {
+                try {
+                    objectStorage.delete(v.getObjectKey());
+                } catch (Exception e) {
+                    log.warn("Soft-deleted doc {}, failed to cleanup storage key {}: {}", documentId, v.getObjectKey(), e.getMessage());
+                }
+            });
+        }
+        log.info("Deleted document {} from vault {}", documentId, vaultId);
     }
 
     @Transactional(readOnly = true)
@@ -168,11 +216,11 @@ public class DocumentService {
     public List<DocumentSummaryResponse> listDocuments(UUID userId, UUID vaultId, UUID categoryId) {
         List<Document> docs;
         if (categoryId != null) {
-            docs = documentRepository.findByVaultIdAndCategoryIdAndStatusNotAndDeletedAtIsNullOrderByCreatedAtDesc(
-                    vaultId, categoryId, DocumentStatus.DELETED);
+            docs = documentRepository.findByVaultIdAndCategoryIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(
+                    vaultId, categoryId, DocumentStatus.ACTIVE);
         } else {
-            docs = documentRepository.findByVaultIdAndStatusNotAndDeletedAtIsNullOrderByCreatedAtDesc(
-                    vaultId, DocumentStatus.DELETED);
+            docs = documentRepository.findByVaultIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(
+                    vaultId, DocumentStatus.ACTIVE);
         }
 
         return docs.stream().map(d -> {

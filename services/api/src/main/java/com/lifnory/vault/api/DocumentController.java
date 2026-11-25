@@ -4,12 +4,15 @@ import com.lifnory.shared.security.UserPrincipal;
 import com.lifnory.shared.storage.DownloadAuthorization;
 import com.lifnory.vault.application.DocumentService;
 import com.lifnory.vault.dto.*;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 
@@ -18,9 +21,26 @@ import java.util.UUID;
 public class DocumentController {
 
     private final DocumentService documentService;
+    private final int storagePort;
 
-    public DocumentController(DocumentService documentService) {
+    public DocumentController(
+            DocumentService documentService,
+            @Value("${storage.s3.endpoint:http://127.0.0.1:9000}") String storageEndpoint
+    ) {
         this.documentService = documentService;
+        int parsedPort = 9000;
+        try {
+            int p = URI.create(storageEndpoint).getPort();
+            if (p > 0) parsedPort = p;
+        } catch (Exception ignored) {}
+        this.storagePort = parsedPort;
+    }
+
+    private URI resolveClientStorageEndpoint(HttpServletRequest httpRequest) {
+        if (httpRequest == null) return null;
+        String host = httpRequest.getServerName();
+        if (host == null || host.isBlank()) return null;
+        return URI.create(String.format("http://%s:%d", host, storagePort));
     }
 
     /**
@@ -29,12 +49,14 @@ public class DocumentController {
     @PostMapping("/upload-sessions")
     public ResponseEntity<InitiateUploadResponse> initiateUpload(
             @AuthenticationPrincipal UserPrincipal principal,
-            @Valid @RequestBody InitiateUploadRequest request
+            @Valid @RequestBody InitiateUploadRequest request,
+            HttpServletRequest httpRequest
     ) {
         InitiateUploadResponse response = documentService.initiateUpload(
                 principal.userId(),
                 principal.vaultId(),
-                request
+                request,
+                resolveClientStorageEndpoint(httpRequest)
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
@@ -63,12 +85,14 @@ public class DocumentController {
     @GetMapping("/{documentId}/download-url")
     public ResponseEntity<DownloadAuthorization> getDownloadUrl(
             @AuthenticationPrincipal UserPrincipal principal,
-            @PathVariable UUID documentId
+            @PathVariable UUID documentId,
+            HttpServletRequest httpRequest
     ) {
         DownloadAuthorization auth = documentService.getDownloadAuthorization(
                 principal.userId(),
                 principal.vaultId(),
-                documentId
+                documentId,
+                resolveClientStorageEndpoint(httpRequest)
         );
         return ResponseEntity.ok(auth);
     }
@@ -103,5 +127,17 @@ public class DocumentController {
                 categoryId
         );
         return ResponseEntity.ok(list);
+    }
+
+    /**
+     * 6. Deletes a document from the vault and cleans up its S3/MinIO object.
+     */
+    @DeleteMapping("/{documentId}")
+    public ResponseEntity<Void> deleteDocument(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @PathVariable UUID documentId
+    ) {
+        documentService.deleteDocument(principal.userId(), principal.vaultId(), documentId);
+        return ResponseEntity.noContent().build();
     }
 }

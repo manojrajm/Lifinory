@@ -14,6 +14,7 @@ import {
   Animated,
   Easing,
   Pressable,
+  Dimensions,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -22,6 +23,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../src/context/AuthContext';
 import { biometricService } from '../src/services/biometricService';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+
+const { width } = Dimensions.get('window');
 
 interface BiometricButtonProps {
   biometricType: 'Face ID' | 'Fingerprint' | 'Biometrics' | 'None';
@@ -42,7 +45,6 @@ function AnimatedBiometricButton({
   const pulseAnim = useRef(new Animated.Value(0)).current;
   const pressScale = useRef(new Animated.Value(1)).current;
 
-  // Gentle, calming ambient sensor breath (3600ms cycle)
   useEffect(() => {
     const pulseLoop = Animated.loop(
       Animated.sequence([
@@ -64,7 +66,6 @@ function AnimatedBiometricButton({
     return () => pulseLoop.stop();
   }, [pulseAnim]);
 
-  // Tactile haptic-style depression physics
   const handlePressIn = () => {
     Animated.spring(pressScale, {
       toValue: 0.97,
@@ -83,7 +84,6 @@ function AnimatedBiometricButton({
     }).start();
   };
 
-  // Interpolate subtle, realistic micro-movements
   const haloScale = pulseAnim.interpolate({
     inputRange: [0, 1],
     outputRange: [1, 1.15],
@@ -113,7 +113,6 @@ function AnimatedBiometricButton({
         ]}
       >
         <View style={styles.biometricIconWrapper}>
-          {/* Subtle ambient sensor breathing halo */}
           <Animated.View
             style={[
               styles.biometricHalo,
@@ -154,7 +153,7 @@ function AnimatedBiometricButton({
         {loading ? (
           <ActivityIndicator size="small" color="#38BDF8" />
         ) : (
-          <Ionicons name="chevron-forward" size={18} color="#64748B" />
+          <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
         )}
       </Animated.View>
     </Pressable>
@@ -178,7 +177,6 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  // Pre-load last authenticated email if available
   useEffect(() => {
     biometricService.getLastUserEmail().then((savedEmail) => {
       if (savedEmail) {
@@ -216,7 +214,6 @@ export default function LoginScreen() {
     try {
       await login(email.trim(), password);
 
-      // Offer biometric fast-unlock opt-in if supported on phone and not yet enabled
       if (
         biometricCapability.hasHardware &&
         biometricCapability.isEnrolled &&
@@ -253,13 +250,22 @@ export default function LoginScreen() {
   return (
     <View style={styles.container}>
       <StatusBar style="dark" />
-      {/* Top-to-bottom contrast gradient: luminous sky at top for dark navy logo, fading smoothly to vault obsidian */}
+
+      {/* Base diagonal silky sky-to-midnight gradient matching reference layout */}
       <LinearGradient
-        colors={['#E0F2FE', '#BAE6FD', '#1E3A5F', '#0C182C', '#070B14']}
-        locations={[0, 0.16, 0.30, 0.45, 0.85]}
+        colors={['#EBF5FF', '#99CDFA', '#2972C4', '#0A2550', '#041024', '#020814']}
+        locations={[0, 0.16, 0.30, 0.48, 0.74, 1.0]}
+        start={{ x: 0.12, y: 0 }}
+        end={{ x: 0.88, y: 1 }}
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
+
+      {/* Sweeping architectural light arcs (top-left sheen & bottom horizon curve) */}
+      <View style={styles.topLeftSheenArc} pointerEvents="none" />
+      <View style={styles.topRightSoftArc} pointerEvents="none" />
+      <View style={styles.bottomHorizonArc} pointerEvents="none" />
+
       <KeyboardAvoidingView
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -268,13 +274,13 @@ export default function LoginScreen() {
           contentContainerStyle={[
             styles.scrollContent,
             {
-              paddingTop: Math.max(insets.top + 20, 48),
+              paddingTop: Math.max(insets.top + 22, 52),
               paddingBottom: Math.max(insets.bottom + 24, 36),
             },
           ]}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Header Logo: Pure Lifinory_Logo on luminous top gradient, NO rounded or border box */}
+          {/* Header Logo + Title + Shield Divider */}
           <View style={styles.header}>
             <Image
               source={require('../assets/Lifinory_Logo.png')}
@@ -283,107 +289,136 @@ export default function LoginScreen() {
             />
             <Text style={styles.title}>Unlock Your Vault</Text>
             <Text style={styles.subtitle}>Enter your sovereign credentials</Text>
-          </View>
 
-        {/* Error Alert */}
-        {errorMessage ? (
-          <View style={styles.errorBox}>
-            <Ionicons name="alert-circle" size={18} color="#EF4444" />
-            <Text style={styles.errorText}>{errorMessage}</Text>
-          </View>
-        ) : null}
-
-        {/* Form Inputs */}
-        <View style={styles.form}>
-          {/* Email Input */}
-          <Text style={styles.label}>EMAIL ADDRESS</Text>
-          <View style={styles.inputContainer}>
-            <Ionicons name="mail-outline" size={20} color="#64748B" style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              value={email}
-              onChangeText={setEmail}
-              placeholder="name@example.com"
-              placeholderTextColor="#475569"
-              autoCapitalize="none"
-              keyboardType="email-address"
-            />
-          </View>
-
-          {/* Password Input */}
-          <Text style={styles.label}>MASTER PASSWORD</Text>
-          <View style={styles.inputContainer}>
-            <Ionicons name="lock-closed-outline" size={20} color="#64748B" style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              value={password}
-              onChangeText={setPassword}
-              placeholder="••••••••••••"
-              placeholderTextColor="#475569"
-              secureTextEntry={!showPassword}
-            />
-            <TouchableOpacity
-              onPress={() => setShowPassword(!showPassword)}
-              style={styles.eyeButton}
-            >
-              <Ionicons
-                name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                size={20}
-                color="#64748B"
+            {/* Centered Shield-Lock Emblem Divider */}
+            <View style={styles.shieldDividerRow}>
+              <LinearGradient
+                colors={['transparent', 'rgba(96, 165, 250, 0.45)']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.shieldDividerLine}
               />
-            </TouchableOpacity>
+              <MaterialCommunityIcons
+                name="shield-lock-outline"
+                size={18}
+                color="#60A5FA"
+              />
+              <LinearGradient
+                colors={['rgba(96, 165, 250, 0.45)', 'transparent']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.shieldDividerLine}
+              />
+            </View>
           </View>
 
-          {/* Demo Helper Tag */}
-          <View style={styles.demoCard}>
-            <Ionicons name="information-circle-outline" size={16} color="#38BDF8" />
-            <Text style={styles.demoText}>
-              Pre-filled with registered account: <Text style={styles.demoEmail}>manojemorite@gmail.com</Text>
+          {/* Error Alert */}
+          {errorMessage ? (
+            <View style={styles.errorBox}>
+              <Ionicons name="alert-circle" size={18} color="#EF4444" />
+              <Text style={styles.errorText}>{errorMessage}</Text>
+            </View>
+          ) : null}
+
+          {/* Form Inputs */}
+          <View style={styles.form}>
+            {/* Email Input */}
+            <Text style={styles.label}>EMAIL ADDRESS</Text>
+            <View style={styles.inputContainer}>
+              <Ionicons name="mail-outline" size={20} color="#94A3B8" style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                value={email}
+                onChangeText={setEmail}
+                placeholder="name@example.com"
+                placeholderTextColor="#64748B"
+                autoCapitalize="none"
+                keyboardType="email-address"
+              />
+            </View>
+
+            {/* Password Input */}
+            <Text style={styles.label}>MASTER PASSWORD</Text>
+            <View style={styles.inputContainer}>
+              <Ionicons name="lock-closed-outline" size={20} color="#94A3B8" style={styles.inputIcon} />
+              <TextInput
+                style={styles.input}
+                value={password}
+                onChangeText={setPassword}
+                placeholder="••••••••••••"
+                placeholderTextColor="#64748B"
+                secureTextEntry={!showPassword}
+              />
+              <TouchableOpacity
+                onPress={() => setShowPassword(!showPassword)}
+                style={styles.eyeButton}
+              >
+                <Ionicons
+                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                  size={20}
+                  color="#94A3B8"
+                />
+              </TouchableOpacity>
+            </View>
+
+            {/* Pre-filled Info Pill */}
+            <View style={styles.demoCard}>
+              <Ionicons name="information-circle-outline" size={16} color="#38BDF8" />
+              <Text style={styles.demoText}>
+                Pre-filled with registered account:{' '}
+                <Text style={styles.demoEmail}>manojemorite@gmail.com</Text>
+              </Text>
+            </View>
+
+            {/* Vibrant Gradient Primary CTA Button */}
+            <TouchableOpacity
+              style={[styles.submitButtonWrapper, loading && styles.submitButtonDisabled]}
+              onPress={handleLogin}
+              disabled={loading}
+              activeOpacity={0.86}
+            >
+              <LinearGradient
+                colors={['#22B8FF', '#0088FF', '#0066E6']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.submitGradient}
+              >
+                {loading ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.submitButtonText}>ACCESS VAULT</Text>
+                )}
+              </LinearGradient>
+            </TouchableOpacity>
+
+            {/* Realistic Micro-Animated Biometric Quick Unlock */}
+            {biometricCapability.hasHardware &&
+              biometricCapability.isEnrolled &&
+              isBiometricsEnabled && (
+                <View style={styles.biometricSection}>
+                  <View style={styles.biometricDividerRow}>
+                    <View style={styles.biometricDividerLine} />
+                    <Text style={styles.biometricDividerLabel}>OR QUICK UNLOCK</Text>
+                    <View style={styles.biometricDividerLine} />
+                  </View>
+
+                  <AnimatedBiometricButton
+                    biometricType={biometricCapability.biometricType}
+                    onPress={handleBiometricUnlock}
+                    loading={loading}
+                  />
+                </View>
+              )}
+          </View>
+
+          {/* Footer */}
+          <View style={styles.footer}>
+            <Text style={styles.footerText}>
+              Protected by Spring Boot Security & AES-256 HMAC
             </Text>
           </View>
-
-          {/* Submit Button */}
-          <TouchableOpacity
-            style={[styles.submitButton, loading && styles.submitButtonDisabled]}
-            onPress={handleLogin}
-            disabled={loading}
-            activeOpacity={0.85}
-          >
-            {loading ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.submitButtonText}>ACCESS VAULT</Text>
-            )}
-          </TouchableOpacity>
-
-          {/* Realistic Micro-Animated Biometric Quick Unlock */}
-          {biometricCapability.hasHardware &&
-            biometricCapability.isEnrolled &&
-            isBiometricsEnabled && (
-              <View style={styles.biometricSection}>
-                <View style={styles.biometricDividerRow}>
-                  <View style={styles.biometricDividerLine} />
-                  <Text style={styles.biometricDividerLabel}>OR QUICK UNLOCK</Text>
-                  <View style={styles.biometricDividerLine} />
-                </View>
-
-                <AnimatedBiometricButton
-                  biometricType={biometricCapability.biometricType}
-                  onPress={handleBiometricUnlock}
-                  loading={loading}
-                />
-              </View>
-            )}
-        </View>
-
-        {/* Footer */}
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>
-            Protected by Spring Boot Security & AES-256 HMAC
-          </Text>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -391,7 +426,45 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#070B14',
+    backgroundColor: '#020814',
+    overflow: 'hidden',
+  },
+  topLeftSheenArc: {
+    position: 'absolute',
+    width: width * 1.45,
+    height: width * 1.45,
+    borderRadius: width * 0.725,
+    top: -width * 1.02,
+    left: -width * 0.42,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+  },
+  topRightSoftArc: {
+    position: 'absolute',
+    width: width * 1.6,
+    height: width * 1.6,
+    borderRadius: width * 0.8,
+    top: -width * 0.92,
+    right: -width * 0.52,
+    backgroundColor: 'rgba(186, 230, 253, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(224, 242, 254, 0.22)',
+  },
+  bottomHorizonArc: {
+    position: 'absolute',
+    width: width * 1.85,
+    height: width * 1.85,
+    borderRadius: width * 0.925,
+    bottom: -width * 1.62,
+    left: -width * 0.22,
+    backgroundColor: 'rgba(14, 165, 233, 0.10)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(56, 189, 248, 0.42)',
+    shadowColor: '#38BDF8',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.45,
+    shadowRadius: 16,
   },
   keyboardView: {
     flex: 1,
@@ -402,48 +475,61 @@ const styles = StyleSheet.create({
   },
   header: {
     alignItems: 'center',
-    marginBottom: 28,
+    marginBottom: 22,
   },
   brandLogo: {
-    width: 260,
+    width: 265,
     height: 88,
-    marginBottom: 28,
+    marginBottom: 20,
   },
   title: {
-    fontSize: 24,
-    fontWeight: '800',
+    fontSize: 25,
+    fontWeight: '700',
     color: '#FFFFFF',
-    letterSpacing: 1,
-    textShadowColor: 'rgba(7, 11, 20, 0.75)',
-    textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 8,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: '#CBD5E1',
-    marginTop: 6,
-    textShadowColor: 'rgba(7, 11, 20, 0.75)',
+    letterSpacing: 0.4,
+    textShadowColor: 'rgba(2, 10, 28, 0.45)',
     textShadowOffset: { width: 0, height: 1 },
     textShadowRadius: 6,
+  },
+  subtitle: {
+    fontSize: 13.5,
+    color: '#E2E8F0',
+    marginTop: 6,
+    textShadowColor: 'rgba(2, 10, 28, 0.4)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 4,
+  },
+  shieldDividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 14,
+    width: 160,
+    gap: 10,
+  },
+  shieldDividerLine: {
+    flex: 1,
+    height: 1,
   },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    backgroundColor: 'rgba(127, 29, 29, 0.72)',
     borderWidth: 1,
-    borderColor: '#EF4444',
+    borderColor: '#F87171',
     padding: 12,
-    borderRadius: 10,
-    marginBottom: 20,
+    borderRadius: 12,
+    marginBottom: 18,
     gap: 8,
   },
   errorText: {
-    color: '#EF4444',
+    color: '#FECACA',
     fontSize: 13,
+    fontWeight: '500',
     flex: 1,
   },
   form: {
-    gap: 8,
+    gap: 6,
   },
   label: {
     fontSize: 11,
@@ -456,10 +542,10 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0F172A',
-    borderRadius: 12,
+    backgroundColor: 'rgba(6, 18, 40, 0.62)',
+    borderRadius: 13,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: 'rgba(96, 165, 250, 0.28)',
     paddingHorizontal: 14,
     height: 52,
   },
@@ -477,13 +563,14 @@ const styles = StyleSheet.create({
   demoCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(56, 189, 248, 0.08)',
-    padding: 10,
-    borderRadius: 8,
-    marginTop: 14,
-    gap: 6,
+    backgroundColor: 'rgba(6, 22, 50, 0.65)',
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    marginTop: 16,
+    gap: 8,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.2)',
+    borderColor: 'rgba(56, 189, 248, 0.28)',
   },
   demoText: {
     color: '#94A3B8',
@@ -494,25 +581,27 @@ const styles = StyleSheet.create({
     color: '#38BDF8',
     fontWeight: '600',
   },
-  submitButton: {
-    backgroundColor: '#0284C7',
+  submitButtonWrapper: {
+    borderRadius: 13,
+    overflow: 'hidden',
+    marginTop: 22,
+    shadowColor: '#0EA5E9',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.45,
+    shadowRadius: 14,
+    elevation: 8,
+  },
+  submitGradient: {
     height: 52,
-    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 24,
-    shadowColor: '#0284C7',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
   },
   submitButtonDisabled: {
     opacity: 0.6,
   },
   submitButtonText: {
     color: '#FFFFFF',
-    fontSize: 14,
+    fontSize: 14.5,
     fontWeight: '700',
     letterSpacing: 1.2,
   },
@@ -528,10 +617,10 @@ const styles = StyleSheet.create({
   biometricDividerLine: {
     flex: 1,
     height: 1,
-    backgroundColor: '#1E293B',
+    backgroundColor: 'rgba(148, 163, 184, 0.22)',
   },
   biometricDividerLabel: {
-    color: '#64748B',
+    color: '#94A3B8',
     fontSize: 10,
     fontWeight: '700',
     letterSpacing: 1.2,
@@ -539,18 +628,18 @@ const styles = StyleSheet.create({
   biometricCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.88)',
+    backgroundColor: 'rgba(6, 20, 46, 0.68)',
     borderWidth: 1.5,
-    borderColor: 'rgba(56, 189, 248, 0.35)',
+    borderColor: 'rgba(56, 189, 248, 0.55)',
     borderRadius: 16,
     paddingVertical: 14,
     paddingHorizontal: 16,
     gap: 14,
     shadowColor: '#38BDF8',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.22,
+    shadowOpacity: 0.28,
     shadowRadius: 12,
-    elevation: 4,
+    elevation: 6,
   },
   biometricIconWrapper: {
     position: 'relative',
@@ -571,33 +660,33 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 12,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: 'rgba(14, 165, 233, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderColor: 'rgba(56, 189, 248, 0.45)',
   },
   biometricTextCol: {
     flex: 1,
   },
   biometricCardTitle: {
-    color: '#F1F5F9',
-    fontSize: 14,
+    color: '#FFFFFF',
+    fontSize: 14.5,
     fontWeight: '700',
     letterSpacing: 0.3,
   },
   biometricCardSub: {
     color: '#94A3B8',
-    fontSize: 11,
+    fontSize: 11.5,
     marginTop: 2,
   },
   footer: {
     alignItems: 'center',
-    marginTop: 40,
+    marginTop: 32,
   },
   footerText: {
-    color: '#475569',
+    color: '#64748B',
     fontSize: 11,
-    letterSpacing: 0.8,
+    letterSpacing: 0.6,
   },
 });
