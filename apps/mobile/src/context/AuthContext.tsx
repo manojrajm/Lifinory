@@ -1,8 +1,14 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { api, UserProfile } from '../services/api';
+import { api, LoginResponse, UserProfile } from '../services/api';
 import { biometricService, BiometricCapability } from '../services/biometricService';
+
+export interface LoginOutcome {
+  mfaRequired: boolean;
+  challengeToken?: string;
+  email?: string;
+}
 
 interface AuthContextType {
   token: string | null;
@@ -11,10 +17,14 @@ interface AuthContextType {
   biometricCapability: BiometricCapability;
   isBiometricsEnabled: boolean;
   requireDocPassword: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  docLockTimeoutSeconds: number;
+  login: (email: string, password: string) => Promise<LoginOutcome>;
+  completeTwoFactorLogin: (challengeToken: string, code: string, email: string) => Promise<void>;
   loginWithBiometrics: () => Promise<boolean>;
   setBiometricsPreference: (enabled: boolean) => Promise<boolean>;
   setRequireDocPasswordPreference: (enabled: boolean) => Promise<void>;
+  setDocLockTimeoutPreference: (seconds: number) => Promise<void>;
+  updateUserProfileState: (profile: UserProfile) => void;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -32,18 +42,22 @@ const AuthContext = createContext<AuthContextType>({
   biometricCapability: defaultBiometricCapability,
   isBiometricsEnabled: false,
   requireDocPassword: true,
-  login: async () => {},
+  docLockTimeoutSeconds: 300,
+  login: async () => ({ mfaRequired: false }),
+  completeTwoFactorLogin: async () => {},
   loginWithBiometrics: async () => false,
   setBiometricsPreference: async () => false,
   setRequireDocPasswordPreference: async () => {},
+  setDocLockTimeoutPreference: async () => {},
+  updateUserProfileState: () => {},
   logout: async () => {},
   refreshProfile: async () => {},
 });
 
 const TOKEN_KEY = 'lifnory_auth_token';
 const DOC_PASSWORD_KEY = 'lifnory_require_doc_password';
+const DOC_LOCK_TIMEOUT_KEY = 'lifnory_doc_lock_seconds';
 
-// Safe secure storage
 const secureStorage = {
   async getItem(key: string): Promise<string | null> {
     if (Platform.OS === 'web') {
@@ -74,6 +88,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [biometricCapability, setBiometricCapability] = useState<BiometricCapability>(defaultBiometricCapability);
   const [isBiometricsEnabled, setIsBiometricsEnabled] = useState<boolean>(false);
   const [requireDocPassword, setRequireDocPassword] = useState<boolean>(true);
+  const [docLockTimeoutSeconds, setDocLockTimeoutSeconds] = useState<number>(300);
 
   useEffect(() => {
     initAuthAndBiometrics();
@@ -81,7 +96,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const initAuthAndBiometrics = async () => {
     try {
-      // 1. Check Biometric capabilities & document lock preference
       const capabilities = await biometricService.checkCapabilities();
       setBiometricCapability(capabilities);
 
@@ -89,13 +103,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsBiometricsEnabled(biometricsEnabled);
 
       const docLockPref = await secureStorage.getItem(DOC_PASSWORD_KEY);
-      if (docLockPref === 'false') {
-        setRequireDocPassword(false);
-      } else {
-        setRequireDocPassword(true);
+      setRequireDocPassword(docLockPref !== 'false');
+
+      const timeoutPref = await secureStorage.getItem(DOC_LOCK_TIMEOUT_KEY);
+      if (timeoutPref) {
+        const parsed = parseInt(timeoutPref, 10);
+        if (!Number.isNaN(parsed) && parsed >= 0) {
+          setDocLockTimeoutSeconds(parsed);
+        }
       }
 
-      // 2. Load stored session
       const storedToken = await secureStorage.getItem(TOKEN_KEY);
       if (storedToken) {
         setToken(storedToken);
@@ -103,7 +120,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const profile = await api.getCurrentUser(storedToken);
           setUser(profile);
         } catch {
-          // Token expired or invalid
           await secureStorage.deleteItem(TOKEN_KEY);
           setToken(null);
           setUser(null);
@@ -118,22 +134,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const login = async (email: string, password: string) => {
+  const finalizeAuthenticatedSession = async (authRes: LoginResponse, email: string) => {
+    if (!authRes.accessToken) {
+      throw new Error('Authentication did not return an access token.');
+    }
+    await secureStorage.setItem(TOKEN_KEY, authRes.accessToken);
+    setToken(authRes.accessToken);
+    await biometricService.saveLastUserEmail(email.trim());
+
+    if (isBiometricsEnabled) {
+      await biometricService.setBiometricsEnabled(true, authRes.accessToken);
+    }
+
+    const profile = await api.getCurrentUser(authRes.accessToken);
+    setUser(profile);
+  };
+
+  const login = async (email: string, password: string): Promise<LoginOutcome> => {
     setIsLoading(true);
     try {
       const authRes = await api.login(email.trim(), password);
-      await secureStorage.setItem(TOKEN_KEY, authRes.accessToken);
-      setToken(authRes.accessToken);
-
-      await biometricService.saveLastUserEmail(email.trim());
-
-      // If user had previously enabled biometrics, re-sync the fresh token
-      if (isBiometricsEnabled) {
-        await biometricService.setBiometricsEnabled(true, authRes.accessToken);
+      if (authRes.mfaRequired && authRes.challengeToken) {
+        return {
+          mfaRequired: true,
+          challengeToken: authRes.challengeToken,
+          email: authRes.email || email.trim(),
+        };
       }
+      await finalizeAuthenticatedSession(authRes, email);
+      return { mfaRequired: false };
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
-      const profile = await api.getCurrentUser(authRes.accessToken);
-      setUser(profile);
+  const completeTwoFactorLogin = async (
+    challengeToken: string,
+    code: string,
+    email: string
+  ): Promise<void> => {
+    setIsLoading(true);
+    try {
+      const authRes = await api.verifyTwoFactorLogin(challengeToken, code);
+      await finalizeAuthenticatedSession(authRes, email);
     } finally {
       setIsLoading(false);
     }
@@ -155,7 +198,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(profile);
         return true;
       } catch {
-        // Expired token
         return false;
       } finally {
         setIsLoading(false);
@@ -167,7 +209,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const setBiometricsPreference = async (enabled: boolean): Promise<boolean> => {
     if (enabled) {
-      // Prompt user to verify biometric ownership before enabling
       const confirmed = await biometricService.authenticate(
         'Verify identity to enable biometric unlock'
       );
@@ -186,6 +227,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const setRequireDocPasswordPreference = async (enabled: boolean) => {
     await secureStorage.setItem(DOC_PASSWORD_KEY, enabled ? 'true' : 'false');
     setRequireDocPassword(enabled);
+  };
+
+  const setDocLockTimeoutPreference = async (seconds: number) => {
+    await secureStorage.setItem(DOC_LOCK_TIMEOUT_KEY, String(seconds));
+    setDocLockTimeoutSeconds(seconds);
+  };
+
+  const updateUserProfileState = (profile: UserProfile) => {
+    setUser(profile);
   };
 
   const logout = async () => {
@@ -211,10 +261,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         biometricCapability,
         isBiometricsEnabled,
         requireDocPassword,
+        docLockTimeoutSeconds,
         login,
+        completeTwoFactorLogin,
         loginWithBiometrics,
         setBiometricsPreference,
         setRequireDocPasswordPreference,
+        setDocLockTimeoutPreference,
+        updateUserProfileState,
         logout,
         refreshProfile,
       }}

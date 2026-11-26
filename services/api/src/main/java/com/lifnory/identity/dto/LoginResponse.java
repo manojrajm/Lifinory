@@ -20,4 +20,9 @@ public class LoginResponse {
     private String email;
     private String fullName;
     private UUID vaultId;
+
+    // 2FA Step-up fields (when mfaRequired == true, accessToken is null and challengeToken is populated)
+    @Builder.Default
+    private boolean mfaRequired = false;
+    private String challengeToken;
 }

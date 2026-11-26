@@ -20,9 +20,13 @@ export default function RootLayout() {
           >
             <Stack.Screen name="index" options={{ headerShown: false }} />
             <Stack.Screen name="login" options={{ headerShown: false }} />
+            <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="category/[id]" options={{ headerShown: false }} />
             <Stack.Screen name="document/[id]" options={{ headerShown: false }} />
+            <Stack.Screen name="security/recovery" options={{ headerShown: false }} />
+            <Stack.Screen name="security/two-factor" options={{ headerShown: false }} />
+            <Stack.Screen name="security/sessions" options={{ headerShown: false }} />
             <Stack.Screen name="+not-found" options={{ headerShown: false }} />
           </Stack>
         </AuthProvider>

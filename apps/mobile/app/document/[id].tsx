@@ -78,9 +78,13 @@ export default function DocumentViewerScreen() {
   const {
     token,
     requireDocPassword,
+    docLockTimeoutSeconds,
     isBiometricsEnabled,
     biometricCapability,
   } = useAuth();
+
+  const effectiveLockSeconds =
+    docLockTimeoutSeconds > 0 ? docLockTimeoutSeconds : SESSION_UNLOCK_SECONDS;
 
   // Step-up Privacy Curtain states
   const [isUnlocked, setIsUnlocked] = useState(!requireDocPassword);
@@ -88,7 +92,7 @@ export default function DocumentViewerScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [verifyError, setVerifyError] = useState('');
-  const [secondsLeft, setSecondsLeft] = useState(SESSION_UNLOCK_SECONDS);
+  const [secondsLeft, setSecondsLeft] = useState(effectiveLockSeconds);
 
   // Document states (ONLY fetched once unlocked)
   const [doc, setDoc] = useState<DocumentDetailResponse | null>(null);
@@ -105,8 +109,8 @@ export default function DocumentViewerScreen() {
     setDoc(null);
     setPasswordInput('');
     setVerifyError('');
-    setSecondsLeft(SESSION_UNLOCK_SECONDS);
-  }, []);
+    setSecondsLeft(effectiveLockSeconds);
+  }, [effectiveLockSeconds]);
 
   // Auto-lock countdown when unlocked and Document View Lock is active
   useEffect(() => {
@@ -115,13 +119,13 @@ export default function DocumentViewerScreen() {
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           lockNow();
-          return SESSION_UNLOCK_SECONDS;
+          return effectiveLockSeconds;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [isUnlocked, requireDocPassword, lockNow]);
+  }, [isUnlocked, requireDocPassword, lockNow, effectiveLockSeconds]);
 
   // Load metadata & pre-signed S3 stream ONLY after unlock succeeds
   useEffect(() => {
@@ -176,7 +180,7 @@ export default function DocumentViewerScreen() {
       const ok = await api.verifyPassword(token, passwordInput);
       if (ok) {
         setPasswordInput('');
-        setSecondsLeft(SESSION_UNLOCK_SECONDS);
+        setSecondsLeft(effectiveLockSeconds);
         setIsUnlocked(true);
       } else {
         setVerifyError('Incorrect master password.');
@@ -194,7 +198,7 @@ export default function DocumentViewerScreen() {
     try {
       const ok = await biometricService.authenticate('Verify identity to view vault document');
       if (ok) {
-        setSecondsLeft(SESSION_UNLOCK_SECONDS);
+        setSecondsLeft(effectiveLockSeconds);
         setIsUnlocked(true);
       } else {
         setVerifyError('Biometric scan cancelled. Enter master password.');

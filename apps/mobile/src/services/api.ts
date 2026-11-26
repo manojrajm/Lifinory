@@ -41,8 +41,18 @@ export interface UserProfile {
   phoneE164?: string;
   status: string;
   mfaEnabled: boolean;
+  mfaEnabledAt?: string;
   vaultId: string;
   createdAt: string;
+  avatarUrl?: string | null;
+  hasAvatar?: boolean;
+  recoveryKeyConfigured?: boolean;
+  recoveryKeyHint?: string | null;
+  recoveryKeyCreatedAt?: string | null;
+  passwordUpdatedAt?: string | null;
+  storageUsedBytes?: number;
+  storageQuotaBytes?: number;
+  activeSessionCount?: number;
 }
 
 export interface VaultCategory {
@@ -111,11 +121,52 @@ export interface DownloadAuthorization {
 }
 
 export interface LoginResponse {
-  accessToken: string;
+  accessToken?: string | null;
   tokenType: string;
   userId: string;
+  email?: string;
+  fullName?: string;
   vaultId: string;
   expiresIn: number;
+  mfaRequired?: boolean;
+  challengeToken?: string | null;
+}
+
+export interface MfaSetupResponse {
+  secret: string;
+  otpAuthUri: string;
+  issuer: string;
+  accountEmail: string;
+}
+
+export interface MfaEnableResponse {
+  mfaEnabled: boolean;
+  mfaEnabledAt: string;
+  backupCodes: string[];
+}
+
+export interface RecoveryKeyResponse {
+  recoveryKey: string;
+  hint: string;
+  createdAt: string;
+}
+
+export interface UserSessionInfo {
+  id: string;
+  deviceName: string;
+  ipAddress: string;
+  current: boolean;
+  createdAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+}
+
+export interface AvatarUploadAuthorization {
+  objectKey: string;
+  uploadUrl: string;
+  httpMethod: string;
+  requiredHeaders: Record<string, string>;
+  expiresAt: string;
 }
 
 /**
@@ -379,4 +430,171 @@ export const api = {
     const data = await res.json();
     return Boolean(data?.verified);
   },
+
+  async verifyTwoFactorLogin(challengeToken: string, code: string): Promise<LoginResponse> {
+    return jsonRequest<LoginResponse>('/auth/login/verify-2fa', {
+      method: 'POST',
+      body: JSON.stringify({ challengeToken, code }),
+    });
+  },
+
+  async forgotPassword(email: string): Promise<string> {
+    const res = await jsonRequest<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+    return res.message;
+  },
+
+  async resetPassword(payload: {
+    email: string;
+    otpCode?: string;
+    recoveryKey?: string;
+    newPassword: string;
+  }): Promise<string> {
+    const res = await jsonRequest<{ message: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return res.message;
+  },
+
+  async updateProfile(token: string, fullName: string, phoneE164?: string): Promise<UserProfile> {
+    return jsonRequest<UserProfile>('/users/me', {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify({ fullName, phoneE164: phoneE164 || '' }),
+    });
+  },
+
+  async changePassword(token: string, currentPassword: string, newPassword: string): Promise<string> {
+    const res = await jsonRequest<{ message: string }>('/users/me/change-password', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+    return res.message;
+  },
+
+  async generateRecoveryKey(token: string, currentPassword: string): Promise<RecoveryKeyResponse> {
+    return jsonRequest<RecoveryKeyResponse>('/users/me/recovery-key/generate', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ currentPassword }),
+    });
+  },
+
+  async createAvatarUploadUrl(
+    token: string,
+    contentType: string,
+    sizeBytes: number
+  ): Promise<AvatarUploadAuthorization> {
+    return jsonRequest<AvatarUploadAuthorization>('/users/me/avatar/upload-url', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ contentType, sizeBytes }),
+    });
+  },
+
+  async confirmAvatarUpload(token: string, objectKey: string): Promise<UserProfile> {
+    return jsonRequest<UserProfile>('/users/me/avatar/confirm', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ objectKey }),
+    });
+  },
+
+  async removeAvatar(token: string): Promise<UserProfile> {
+    return jsonRequest<UserProfile>('/users/me/avatar', {
+      method: 'DELETE',
+      token,
+    });
+  },
+
+  async initiateTwoFactorSetup(token: string, currentPassword: string): Promise<MfaSetupResponse> {
+    return jsonRequest<MfaSetupResponse>('/users/me/2fa/setup', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ currentPassword }),
+    });
+  },
+
+  async enableTwoFactor(token: string, code: string): Promise<MfaEnableResponse> {
+    return jsonRequest<MfaEnableResponse>('/users/me/2fa/enable', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ code }),
+    });
+  },
+
+  async disableTwoFactor(token: string, currentPassword: string, code: string): Promise<string> {
+    const res = await jsonRequest<{ message: string }>('/users/me/2fa/disable', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ currentPassword, code }),
+    });
+    return res.message;
+  },
+
+  async regenerateBackupCodes(
+    token: string,
+    currentPassword: string,
+    code: string
+  ): Promise<string[]> {
+    const res = await jsonRequest<{ backupCodes: string[] }>('/users/me/2fa/backup-codes/regenerate', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ currentPassword, code }),
+    });
+    return res.backupCodes;
+  },
+
+  async listSessions(token: string): Promise<UserSessionInfo[]> {
+    return jsonRequest<UserSessionInfo[]>('/users/me/sessions', {
+      method: 'GET',
+      token,
+    });
+  },
+
+  async revokeSession(token: string, sessionId: string): Promise<void> {
+    await jsonRequest<{ message: string }>(`/users/me/sessions/${sessionId}`, {
+      method: 'DELETE',
+      token,
+    });
+  },
+
+  async revokeOtherSessions(token: string): Promise<void> {
+    await jsonRequest<{ message: string }>('/users/me/sessions/other', {
+      method: 'DELETE',
+      token,
+    });
+  },
 };
+
+async function jsonRequest<T>(
+  path: string,
+  options: { method: string; token?: string; body?: string }
+): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (options.token) {
+    headers.Authorization = `Bearer ${options.token}`;
+  }
+
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: options.method,
+    headers,
+    body: options.body,
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    const fieldMsg = errData?.fieldErrors
+      ? Object.values(errData.fieldErrors).join(', ')
+      : null;
+    throw new Error(errData?.message || fieldMsg || `Request failed (${res.status})`);
+  }
+
+  return res.json();
+}

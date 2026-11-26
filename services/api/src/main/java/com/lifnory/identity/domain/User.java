@@ -50,6 +50,36 @@ public class User {
     @Builder.Default
     private boolean mfaEnabled = false;
 
+    @Column(name = "avatar_object_key", columnDefinition = "TEXT")
+    private String avatarObjectKey;
+
+    @Column(name = "avatar_updated_at")
+    private Instant avatarUpdatedAt;
+
+    @Column(name = "totp_secret_encrypted", columnDefinition = "TEXT")
+    private String totpSecretEncrypted;
+
+    @Column(name = "pending_totp_secret_encrypted", columnDefinition = "TEXT")
+    private String pendingTotpSecretEncrypted;
+
+    @Column(name = "last_totp_step_used")
+    private Long lastTotpStepUsed;
+
+    @Column(name = "mfa_enabled_at")
+    private Instant mfaEnabledAt;
+
+    @Column(name = "recovery_key_hash", columnDefinition = "TEXT")
+    private String recoveryKeyHash;
+
+    @Column(name = "recovery_key_hint", length = 8)
+    private String recoveryKeyHint;
+
+    @Column(name = "recovery_key_created_at")
+    private Instant recoveryKeyCreatedAt;
+
+    @Column(name = "password_updated_at")
+    private Instant passwordUpdatedAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;

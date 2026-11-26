@@ -1,11 +1,9 @@
 package com.lifnory.identity.application;
 
 import com.lifnory.identity.domain.User;
+import com.lifnory.identity.domain.UserSession;
 import com.lifnory.identity.domain.UserStatus;
-import com.lifnory.identity.dto.AuthResponse;
-import com.lifnory.identity.dto.LoginRequest;
-import com.lifnory.identity.dto.LoginResponse;
-import com.lifnory.identity.dto.RegisterRequest;
+import com.lifnory.identity.dto.*;
 import com.lifnory.identity.infrastructure.UserRepository;
 import com.lifnory.shared.exception.EmailAlreadyExistsException;
 import com.lifnory.shared.exception.InvalidCredentialsException;
@@ -22,7 +20,7 @@ import java.util.UUID;
 
 /**
  * Core authentication application service.
- * Handles registration, password hashing, login verification, and JWT generation.
+ * Handles registration, password hashing, login (with optional 2FA challenge), and JWT/session creation.
  */
 @Service
 @RequiredArgsConstructor
@@ -33,33 +31,71 @@ public class AuthService {
     private final VaultRepository vaultRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final SessionService sessionService;
+    private final SecurityRecoveryService securityRecoveryService;
 
-    /**
-     * Authenticates credentials and returns a cryptographically signed JWT.
-     */
-    @Transactional(readOnly = true)
-    public LoginResponse login(LoginRequest request) {
+    @Transactional
+    public LoginResponse login(LoginRequest request, String clientIp, String userAgent) {
         String normalizedEmail = request.getEmail().trim().toLowerCase();
 
-        // 1. Fetch user by email
         User user = userRepository.findByEmailActive(normalizedEmail)
                 .orElseThrow(InvalidCredentialsException::new);
 
-        // 2. Verify password with BCrypt/Argon2
         if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
             log.warn("Login failed: password mismatch for user: {}", normalizedEmail);
             throw new InvalidCredentialsException();
         }
 
-        // 3. Find vault
-        Vault vault = vaultRepository.findByOwnerUserId(user.getId())
-                .orElse(null);
-
+        Vault vault = vaultRepository.findByOwnerUserId(user.getId()).orElse(null);
         UUID vaultId = vault != null ? vault.getId() : null;
 
-        // 4. Generate signed JWT token
-        String token = jwtService.generateToken(user.getId(), user.getEmail(), vaultId);
-        log.info("User {} logged in successfully.", user.getEmail());
+        if (user.isMfaEnabled()) {
+            String challengeToken = jwtService.generateMfaChallengeToken(user.getId(), user.getEmail());
+            log.info("2FA challenge issued for user {}", user.getEmail());
+            return LoginResponse.builder()
+                    .mfaRequired(true)
+                    .challengeToken(challengeToken)
+                    .userId(user.getId())
+                    .email(user.getEmail())
+                    .fullName(user.getFullName())
+                    .vaultId(vaultId)
+                    .build();
+        }
+
+        return issueAuthenticatedSession(user, vaultId, clientIp, userAgent);
+    }
+
+    /**
+     * Completes step-2 login after validating a 6-digit TOTP code or single-use backup code.
+     */
+    @Transactional
+    public LoginResponse completeTwoFactorLogin(VerifyTwoFactorLoginRequest request, String clientIp, String userAgent) {
+        UUID userId;
+        try {
+            userId = jwtService.validateMfaChallengeToken(request.challengeToken());
+        } catch (Exception e) {
+            throw new InvalidCredentialsException("2FA session expired. Please sign in again.");
+        }
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(InvalidCredentialsException::new);
+
+        securityRecoveryService.verifyUserSecondFactor(user, request.code());
+
+        Vault vault = vaultRepository.findByOwnerUserId(user.getId()).orElse(null);
+        UUID vaultId = vault != null ? vault.getId() : null;
+        return issueAuthenticatedSession(user, vaultId, clientIp, userAgent);
+    }
+
+    private LoginResponse issueAuthenticatedSession(User user, UUID vaultId, String clientIp, String userAgent) {
+        UserSession session = sessionService.createSession(
+                user.getId(),
+                clientIp,
+                userAgent,
+                jwtService.getExpirationSeconds()
+        );
+        String token = jwtService.generateToken(user.getId(), user.getEmail(), vaultId, session.getId());
+        log.info("User {} logged in with session {}", user.getEmail(), session.getId());
 
         return LoginResponse.builder()
                 .accessToken(token)
@@ -69,26 +105,21 @@ public class AuthService {
                 .email(user.getEmail())
                 .fullName(user.getFullName())
                 .vaultId(vaultId)
+                .mfaRequired(false)
                 .build();
     }
 
-    /**
-     * Registers a new user and atomically provisions their initial personal vault.
-     */
     @Transactional
     public AuthResponse register(RegisterRequest request) {
         String normalizedEmail = request.getEmail().trim().toLowerCase();
 
-        // 1. Enforce uniqueness: check if active user exists
         if (userRepository.existsByEmailActive(normalizedEmail)) {
             log.warn("Registration rejected: email {} is already in use", normalizedEmail);
             throw new EmailAlreadyExistsException(normalizedEmail);
         }
 
-        // 2. Hash password using adaptive crypto algorithm
         String hashedPassword = passwordEncoder.encode(request.getPassword());
 
-        // 3. Persist User entity
         User user = User.builder()
                 .email(normalizedEmail)
                 .passwordHash(hashedPassword)
@@ -101,7 +132,6 @@ public class AuthService {
         User savedUser = userRepository.save(user);
         log.info("Registered new user with id: {}", savedUser.getId());
 
-        // 4. Atomically provision their initial personal vault in the same database transaction
         Vault vault = Vault.builder()
                 .ownerUserId(savedUser.getId())
                 .name(savedUser.getFullName() + "'s Vault")
@@ -110,7 +140,6 @@ public class AuthService {
         Vault savedVault = vaultRepository.save(vault);
         log.info("Provisioned personal vault with id: {} for user: {}", savedVault.getId(), savedUser.getId());
 
-        // 5. Construct response
         return AuthResponse.builder()
                 .userId(savedUser.getId())
                 .email(savedUser.getEmail())
@@ -121,10 +150,6 @@ public class AuthService {
                 .build();
     }
 
-    /**
-     * Step-up authentication: verifies the currently signed-in user's master password
-     * before revealing sensitive vault documents.
-     */
     @Transactional(readOnly = true)
     public boolean verifyPassword(UUID userId, String rawPassword) {
         User user = userRepository.findById(userId)

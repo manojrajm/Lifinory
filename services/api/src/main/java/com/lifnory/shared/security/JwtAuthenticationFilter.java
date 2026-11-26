@@ -1,5 +1,6 @@
 package com.lifnory.shared.security;
 
+import com.lifnory.identity.infrastructure.UserSessionRepository;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -14,20 +15,22 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.UUID;
 
 /**
- * Intercepts incoming HTTP requests to validate JWT Bearer tokens in the Authorization header.
- * If valid, injects the authenticated UserPrincipal into Spring Security's SecurityContext.
+ * Validates VAULT_ACCESS JWT tokens and enforces live session revocation checks.
  */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
+    private final UserSessionRepository userSessionRepository;
 
-    public JwtAuthenticationFilter(JwtService jwtService) {
+    public JwtAuthenticationFilter(JwtService jwtService, UserSessionRepository userSessionRepository) {
         this.jwtService = jwtService;
+        this.userSessionRepository = userSessionRepository;
     }
 
     @Override
@@ -45,14 +48,30 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         final String jwt = authHeader.substring(7).trim();
 
-        if (jwtService.isTokenValid(jwt) && SecurityContextHolder.getContext().getAuthentication() == null) {
+        if (jwtService.isAccessTokenValid(jwt) && SecurityContextHolder.getContext().getAuthentication() == null) {
             Claims claims = jwtService.extractClaims(jwt);
             UUID userId = UUID.fromString(claims.getSubject());
             String email = claims.get("email", String.class);
             String vaultIdStr = claims.get("vaultId", String.class);
             UUID vaultId = vaultIdStr != null ? UUID.fromString(vaultIdStr) : null;
 
-            UserPrincipal principal = new UserPrincipal(userId, email, vaultId);
+            String sidStr = claims.get("sid", String.class);
+            UUID sessionId = null;
+            if (sidStr != null && !sidStr.isBlank()) {
+                try {
+                    sessionId = UUID.fromString(sidStr);
+                    if (!userSessionRepository.existsByIdAndRevokedFalseAndExpiresAtAfter(sessionId, Instant.now())) {
+                        // Session has been revoked or expired; reject authentication cleanly
+                        filterChain.doFilter(request, response);
+                        return;
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    filterChain.doFilter(request, response);
+                    return;
+                }
+            }
+
+            UserPrincipal principal = new UserPrincipal(userId, email, vaultId, sessionId);
 
             UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
                     principal,

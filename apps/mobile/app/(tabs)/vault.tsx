@@ -247,12 +247,16 @@ export default function VaultHomeScreen() {
             onPress={() => router.push('/(tabs)/profile')}
             activeOpacity={0.8}
           >
-            <LinearGradient
-              colors={['#38BDF8', '#0284C7']}
-              style={styles.avatarGradient}
-            >
-              <Text style={styles.avatarText}>{userInitial}</Text>
-            </LinearGradient>
+            {user?.avatarUrl ? (
+              <Image source={{ uri: user.avatarUrl }} style={styles.avatarImage} />
+            ) : (
+              <LinearGradient
+                colors={['#38BDF8', '#0284C7']}
+                style={styles.avatarGradient}
+              >
+                <Text style={styles.avatarText}>{userInitial}</Text>
+              </LinearGradient>
+            )}
           </TouchableOpacity>
         </View>
       </View>
@@ -680,6 +684,10 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
   },
   avatarText: {
     color: '#FFFFFF',

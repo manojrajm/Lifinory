@@ -15,6 +15,7 @@ import {
   Easing,
   Pressable,
   Dimensions,
+  Modal,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -165,6 +166,7 @@ export default function LoginScreen() {
   const insets = useSafeAreaInsets();
   const {
     login,
+    completeTwoFactorLogin,
     loginWithBiometrics,
     isBiometricsEnabled,
     biometricCapability,
@@ -176,6 +178,13 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+
+  // 2FA Step-up Modal State
+  const [mfaChallengeToken, setMfaChallengeToken] = useState<string | null>(null);
+  const [mfaChallengeEmail, setMfaChallengeEmail] = useState<string>('');
+  const [mfaCode, setMfaCode] = useState('');
+  const [mfaError, setMfaError] = useState('');
+  const [mfaVerifying, setMfaVerifying] = useState(false);
 
   useEffect(() => {
     biometricService.getLastUserEmail().then((savedEmail) => {
@@ -202,6 +211,35 @@ export default function LoginScreen() {
     }
   };
 
+  const proceedAfterLoginSuccess = () => {
+    if (
+      biometricCapability.hasHardware &&
+      biometricCapability.isEnrolled &&
+      !isBiometricsEnabled
+    ) {
+      Alert.alert(
+        `Enable ${biometricCapability.biometricType} Unlock?`,
+        `Would you like to use ${biometricCapability.biometricType} for instant, sovereign access next time?`,
+        [
+          {
+            text: 'Not Now',
+            style: 'cancel',
+            onPress: () => router.replace('/(tabs)/vault'),
+          },
+          {
+            text: 'Enable',
+            onPress: async () => {
+              await setBiometricsPreference(true);
+              router.replace('/(tabs)/vault');
+            },
+          },
+        ]
+      );
+    } else {
+      router.replace('/(tabs)/vault');
+    }
+  };
+
   const handleLogin = async () => {
     if (!email.trim() || !password) {
       setErrorMessage('Please enter both email and password.');
@@ -212,38 +250,39 @@ export default function LoginScreen() {
     setErrorMessage('');
 
     try {
-      await login(email.trim(), password);
-
-      if (
-        biometricCapability.hasHardware &&
-        biometricCapability.isEnrolled &&
-        !isBiometricsEnabled
-      ) {
-        Alert.alert(
-          `Enable ${biometricCapability.biometricType} Unlock?`,
-          `Would you like to use ${biometricCapability.biometricType} for instant, sovereign access next time?`,
-          [
-            {
-              text: 'Not Now',
-              style: 'cancel',
-              onPress: () => router.replace('/(tabs)/vault'),
-            },
-            {
-              text: 'Enable',
-              onPress: async () => {
-                await setBiometricsPreference(true);
-                router.replace('/(tabs)/vault');
-              },
-            },
-          ]
-        );
-      } else {
-        router.replace('/(tabs)/vault');
+      const outcome = await login(email.trim(), password);
+      if (outcome.mfaRequired && outcome.challengeToken) {
+        setMfaChallengeToken(outcome.challengeToken);
+        setMfaChallengeEmail(outcome.email || email.trim());
+        setMfaCode('');
+        setMfaError('');
+        return;
       }
+
+      proceedAfterLoginSuccess();
     } catch (err: any) {
       setErrorMessage(err.message || 'Login failed. Please check credentials.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleVerifyMfaLogin = async () => {
+    if (!mfaChallengeToken || !mfaCode.trim()) {
+      setMfaError('Enter the 6-digit authenticator code or 8-char backup code.');
+      return;
+    }
+    setMfaVerifying(true);
+    setMfaError('');
+    try {
+      await completeTwoFactorLogin(mfaChallengeToken, mfaCode.trim(), mfaChallengeEmail);
+      setMfaChallengeToken(null);
+      setMfaCode('');
+      proceedAfterLoginSuccess();
+    } catch (err: any) {
+      setMfaError(err.message || 'Invalid 2FA verification code.');
+    } finally {
+      setMfaVerifying(false);
     }
   };
 
@@ -338,7 +377,12 @@ export default function LoginScreen() {
             </View>
 
             {/* Password Input */}
-            <Text style={styles.label}>MASTER PASSWORD</Text>
+            <View style={styles.passwordLabelRow}>
+              <Text style={styles.label}>MASTER PASSWORD</Text>
+              <TouchableOpacity onPress={() => router.push('/forgot-password')} activeOpacity={0.75}>
+                <Text style={styles.forgotLink}>Forgot Password?</Text>
+              </TouchableOpacity>
+            </View>
             <View style={styles.inputContainer}>
               <Ionicons name="lock-closed-outline" size={20} color="#94A3B8" style={styles.inputIcon} />
               <TextInput
@@ -419,6 +463,61 @@ export default function LoginScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Two-Factor Authentication Login Challenge Modal */}
+      <Modal visible={Boolean(mfaChallengeToken)} transparent animationType="fade">
+        <View style={styles.mfaBackdrop}>
+          <View style={styles.mfaCard}>
+            <View style={styles.mfaIconWrap}>
+              <MaterialCommunityIcons name="shield-key-outline" size={28} color="#38BDF8" />
+            </View>
+            <Text style={styles.mfaTitle}>Two-Factor Security Check</Text>
+            <Text style={styles.mfaSub}>
+              Enter the 6-digit code from your Authenticator app (or an 8-char Backup Code) for{' '}
+              {mfaChallengeEmail}.
+            </Text>
+
+            {mfaError ? (
+              <View style={styles.mfaErrorBox}>
+                <Ionicons name="alert-circle" size={15} color="#FCA5A5" />
+                <Text style={styles.mfaErrorText}>{mfaError}</Text>
+              </View>
+            ) : null}
+
+            <TextInput
+              style={styles.mfaInput}
+              value={mfaCode}
+              onChangeText={setMfaCode}
+              placeholder="000000 or XXXX-XXXX"
+              placeholderTextColor="#475569"
+              autoCapitalize="characters"
+              autoFocus
+            />
+
+            <TouchableOpacity
+              style={styles.mfaVerifyBtn}
+              onPress={handleVerifyMfaLogin}
+              disabled={mfaVerifying}
+            >
+              {mfaVerifying ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text style={styles.mfaVerifyText}>Verify & Unlock Vault</Text>
+              )}
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.mfaCancelBtn}
+              onPress={() => {
+                setMfaChallengeToken(null);
+                setMfaCode('');
+              }}
+            >
+              <Text style={styles.mfaCancelText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -689,4 +788,87 @@ const styles = StyleSheet.create({
     fontSize: 11,
     letterSpacing: 0.6,
   },
+  passwordLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  forgotLink: {
+    color: '#38BDF8',
+    fontSize: 12,
+    fontWeight: '700',
+    marginBottom: 8,
+  },
+  mfaBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(2, 6, 14, 0.88)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  mfaCard: {
+    backgroundColor: '#0B162C',
+    borderRadius: 20,
+    padding: 22,
+    borderWidth: 1,
+    borderColor: '#1E3A5F',
+    alignItems: 'center',
+  },
+  mfaIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  mfaTitle: { color: '#FFFFFF', fontSize: 18, fontWeight: '800', marginBottom: 6 },
+  mfaSub: {
+    color: '#94A3B8',
+    fontSize: 12.5,
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 16,
+  },
+  mfaErrorBox: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(239, 68, 68, 0.14)',
+    borderRadius: 10,
+    padding: 10,
+    marginBottom: 12,
+  },
+  mfaErrorText: { color: '#FCA5A5', fontSize: 12, flex: 1 },
+  mfaInput: {
+    width: '100%',
+    height: 52,
+    backgroundColor: '#060D1A',
+    borderWidth: 1,
+    borderColor: '#1E3A5F',
+    borderRadius: 12,
+    color: '#FFFFFF',
+    textAlign: 'center',
+    fontSize: 18,
+    fontFamily: 'monospace',
+    fontWeight: '800',
+    letterSpacing: 3,
+    marginBottom: 14,
+  },
+  mfaVerifyBtn: {
+    width: '100%',
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: '#0284C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 10,
+  },
+  mfaVerifyText: { color: '#FFFFFF', fontSize: 14.5, fontWeight: '700' },
+  mfaCancelBtn: { paddingVertical: 8 },
+  mfaCancelText: { color: '#94A3B8', fontSize: 13, fontWeight: '600' },
 });
