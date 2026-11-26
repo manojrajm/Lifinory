@@ -10,9 +10,11 @@ interface AuthContextType {
   isLoading: boolean;
   biometricCapability: BiometricCapability;
   isBiometricsEnabled: boolean;
+  requireDocPassword: boolean;
   login: (email: string, password: string) => Promise<void>;
   loginWithBiometrics: () => Promise<boolean>;
   setBiometricsPreference: (enabled: boolean) => Promise<boolean>;
+  setRequireDocPasswordPreference: (enabled: boolean) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
 }
@@ -29,14 +31,17 @@ const AuthContext = createContext<AuthContextType>({
   isLoading: true,
   biometricCapability: defaultBiometricCapability,
   isBiometricsEnabled: false,
+  requireDocPassword: true,
   login: async () => {},
   loginWithBiometrics: async () => false,
   setBiometricsPreference: async () => false,
+  setRequireDocPasswordPreference: async () => {},
   logout: async () => {},
   refreshProfile: async () => {},
 });
 
 const TOKEN_KEY = 'lifnory_auth_token';
+const DOC_PASSWORD_KEY = 'lifnory_require_doc_password';
 
 // Safe secure storage
 const secureStorage = {
@@ -68,6 +73,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [biometricCapability, setBiometricCapability] = useState<BiometricCapability>(defaultBiometricCapability);
   const [isBiometricsEnabled, setIsBiometricsEnabled] = useState<boolean>(false);
+  const [requireDocPassword, setRequireDocPassword] = useState<boolean>(true);
 
   useEffect(() => {
     initAuthAndBiometrics();
@@ -75,12 +81,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const initAuthAndBiometrics = async () => {
     try {
-      // 1. Check Biometric capabilities
+      // 1. Check Biometric capabilities & document lock preference
       const capabilities = await biometricService.checkCapabilities();
       setBiometricCapability(capabilities);
 
       const biometricsEnabled = await biometricService.isBiometricsEnabled();
       setIsBiometricsEnabled(biometricsEnabled);
+
+      const docLockPref = await secureStorage.getItem(DOC_PASSWORD_KEY);
+      if (docLockPref === 'false') {
+        setRequireDocPassword(false);
+      } else {
+        setRequireDocPassword(true);
+      }
 
       // 2. Load stored session
       const storedToken = await secureStorage.getItem(TOKEN_KEY);
@@ -170,6 +183,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const setRequireDocPasswordPreference = async (enabled: boolean) => {
+    await secureStorage.setItem(DOC_PASSWORD_KEY, enabled ? 'true' : 'false');
+    setRequireDocPassword(enabled);
+  };
+
   const logout = async () => {
     await secureStorage.deleteItem(TOKEN_KEY);
     setToken(null);
@@ -192,9 +210,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isLoading,
         biometricCapability,
         isBiometricsEnabled,
+        requireDocPassword,
         login,
         loginWithBiometrics,
         setBiometricsPreference,
+        setRequireDocPasswordPreference,
         logout,
         refreshProfile,
       }}

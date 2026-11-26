@@ -120,4 +120,21 @@ public class AuthService {
                 .message("Registration successful. Personal vault provisioned.")
                 .build();
     }
+
+    /**
+     * Step-up authentication: verifies the currently signed-in user's master password
+     * before revealing sensitive vault documents.
+     */
+    @Transactional(readOnly = true)
+    public boolean verifyPassword(UUID userId, String rawPassword) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(InvalidCredentialsException::new);
+
+        if (rawPassword == null || !passwordEncoder.matches(rawPassword, user.getPasswordHash())) {
+            log.warn("Step-up password verification failed for user ID: {}", userId);
+            throw new InvalidCredentialsException();
+        }
+
+        return true;
+    }
 }

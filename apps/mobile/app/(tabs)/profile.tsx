@@ -12,6 +12,8 @@ export default function ProfileScreen() {
     isBiometricsEnabled,
     biometricCapability,
     setBiometricsPreference,
+    requireDocPassword,
+    setRequireDocPasswordPreference,
   } = useAuth();
   const [biometricToggling, setBiometricToggling] = useState(false);
 
@@ -106,6 +108,38 @@ export default function ProfileScreen() {
             disabled={biometricToggling}
             trackColor={{ false: '#1E293B', true: '#0284C7' }}
             thumbColor={isBiometricsEnabled ? '#38BDF8' : '#64748B'}
+          />
+        </View>
+
+        {/* Document View Lock Toggle */}
+        <View style={styles.settingItemWithToggle}>
+          <View style={styles.settingLeft}>
+            <View
+              style={[
+                styles.iconBadge,
+                requireDocPassword && styles.iconBadgeActive,
+              ]}
+            >
+              <Ionicons
+                name="lock-closed"
+                size={19}
+                color={requireDocPassword ? '#38BDF8' : '#64748B'}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.settingTitle}>Document View Lock</Text>
+              <Text style={styles.settingSubtitle}>
+                {requireDocPassword
+                  ? 'Active • Password required to view files'
+                  : 'Off • Files open without step-up prompt'}
+              </Text>
+            </View>
+          </View>
+          <Switch
+            value={requireDocPassword}
+            onValueChange={setRequireDocPasswordPreference}
+            trackColor={{ false: '#1E293B', true: '#0284C7' }}
+            thumbColor={requireDocPassword ? '#38BDF8' : '#64748B'}
           />
         </View>
 

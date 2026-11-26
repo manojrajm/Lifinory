@@ -357,4 +357,26 @@ export const api = {
       throw new Error(errData.message || 'Failed to delete document');
     }
   },
+
+  async verifyPassword(token: string, password: string): Promise<boolean> {
+    const res = await fetch(`${API_BASE_URL}/users/me/verify-password`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ password }),
+    });
+
+    if (!res.ok) {
+      if (res.status === 401) {
+        throw new Error('Incorrect master password.');
+      }
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.message || 'Verification failed.');
+    }
+
+    const data = await res.json();
+    return Boolean(data?.verified);
+  },
 };

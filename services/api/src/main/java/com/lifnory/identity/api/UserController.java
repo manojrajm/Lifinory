@@ -1,23 +1,27 @@
 package com.lifnory.identity.api;
 
+import com.lifnory.identity.application.AuthService;
 import com.lifnory.identity.domain.User;
 import com.lifnory.identity.dto.UserProfileResponse;
+import com.lifnory.identity.dto.VerifyPasswordRequest;
+import com.lifnory.identity.dto.VerifyPasswordResponse;
 import com.lifnory.identity.infrastructure.UserRepository;
 import com.lifnory.shared.security.UserPrincipal;
+import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/v1/users")
 public class UserController {
 
     private final UserRepository userRepository;
+    private final AuthService authService;
 
-    public UserController(UserRepository userRepository) {
+    public UserController(UserRepository userRepository, AuthService authService) {
         this.userRepository = userRepository;
+        this.authService = authService;
     }
 
     /**
@@ -44,5 +48,21 @@ public class UserController {
         );
 
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Step-up authentication endpoint: verifies master password before sensitive document viewing.
+     */
+    @PostMapping("/me/verify-password")
+    public ResponseEntity<VerifyPasswordResponse> verifyPassword(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @Valid @RequestBody VerifyPasswordRequest request
+    ) {
+        if (principal == null) {
+            return ResponseEntity.status(401).build();
+        }
+
+        boolean verified = authService.verifyPassword(principal.userId(), request.password());
+        return ResponseEntity.ok(new VerifyPasswordResponse(verified));
     }
 }

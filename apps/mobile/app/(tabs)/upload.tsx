@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Image,
+  ImageBackground,
 } from 'react-native';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../../src/context/AuthContext';
 import { api, VaultCategory, formatBytes } from '../../src/services/api';
+import { CATEGORY_IMAGES, CATEGORY_ORDER } from '../../src/constants/categories';
 
 interface SelectedFile {
   uri: string;
@@ -30,7 +32,25 @@ interface SelectedFile {
   isImage: boolean;
 }
 
-const DOC_TYPE_PRESETS = ['PASSPORT', 'ID_CARD', 'INSURANCE', 'TAX', 'MEDICAL', 'LEGAL', 'OTHER'];
+const DOC_TYPE_OPTIONS = [
+  { key: 'PASSPORT', label: 'Passport', icon: 'book-outline' },
+  { key: 'ID_CARD', label: 'ID Card', icon: 'id-card-outline' },
+  { key: 'INSURANCE', label: 'Insurance', icon: 'shield-checkmark-outline' },
+  { key: 'TAX', label: 'Finance', icon: 'cash-outline' },
+  { key: 'MEDICAL', label: 'Medical', icon: 'fitness-outline' },
+  { key: 'LEGAL', label: 'Legal', icon: 'document-text-outline' },
+  { key: 'TRAVEL', label: 'Visa / Travel', icon: 'airplane-outline' },
+  { key: 'OTHER', label: 'Other', icon: 'pricetag-outline' },
+];
+
+function computeFutureIsoDate(yearsToAdd: number): string {
+  const d = new Date();
+  d.setFullYear(d.getFullYear() + yearsToAdd);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
 
 export default function UploadScreen() {
   const router = useRouter();
@@ -43,7 +63,8 @@ export default function UploadScreen() {
   const [sha256Preview, setSha256Preview] = useState<string>('');
   const [displayName, setDisplayName] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | undefined>(undefined);
-  const [documentType, setDocumentType] = useState('PASSPORT');
+  const [selectedTypeKey, setSelectedTypeKey] = useState('PASSPORT');
+  const [customDocType, setCustomDocType] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [description, setDescription] = useState('');
 
@@ -65,12 +86,19 @@ export default function UploadScreen() {
     }, [token, initialCategoryId])
   );
 
+  const orderedCategories = useMemo(() => {
+    return [...categories].sort((a, b) => {
+      const iA = CATEGORY_ORDER.indexOf(a.slug);
+      const iB = CATEGORY_ORDER.indexOf(b.slug);
+      return (iA === -1 ? 99 : iA) - (iB === -1 ? 99 : iB);
+    });
+  }, [categories]);
+
   const computeSha256 = async (uri: string): Promise<string | undefined> => {
     if (Platform.OS === 'web') return undefined;
     try {
       const file = new File(uri);
-      const digest = await file.digest('SHA-256');
-      return digest;
+      return await file.digest('SHA-256');
     } catch {
       return undefined;
     }
@@ -132,8 +160,6 @@ export default function UploadScreen() {
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: ['application/pdf', 'image/*', '*/*'],
-        // On Android in Expo Go, copying to shared host cacheDir hits FilePermissionService restrictions.
-        // Using the direct SAF content:// URI on Android preserves full READ & SHA-256 access.
         copyToCacheDirectory: Platform.OS === 'ios',
         multiple: false,
       });
@@ -166,9 +192,15 @@ export default function UploadScreen() {
     setDisplayName('');
     setExpiryDate('');
     setDescription('');
+    setCustomDocType('');
     setUploadProgress(0);
     setUploadStage('');
   };
+
+  const resolvedDocType =
+    selectedTypeKey === 'OTHER' && customDocType.trim()
+      ? customDocType.trim().toUpperCase().replace(/\s+/g, '_')
+      : selectedTypeKey;
 
   const handleEncryptAndUpload = async () => {
     if (!token) {
@@ -176,33 +208,28 @@ export default function UploadScreen() {
       return;
     }
     if (!selectedFile) {
-      Alert.alert('Select a Document', 'Scan with camera or pick a file from your device first.');
+      Alert.alert('Select a Document', 'Scan with camera or browse a file first.');
       return;
     }
     if (!displayName.trim()) {
       Alert.alert('Name Required', 'Please enter a display name for this document.');
       return;
     }
-    if (!documentType.trim()) {
-      Alert.alert('Type Required', 'Please select or enter a document type.');
-      return;
-    }
 
     const trimmedExpiry = expiryDate.trim();
     if (trimmedExpiry && !/^\d{4}-\d{2}-\d{2}$/.test(trimmedExpiry)) {
-      Alert.alert('Invalid Expiry Date', 'Use YYYY-MM-DD format (for example: 2034-10-15).');
+      Alert.alert('Invalid Expiry Date', 'Use YYYY-MM-DD format (e.g., 2034-10-15).');
       return;
     }
 
     setUploading(true);
-    setUploadProgress(5);
-    setUploadStage('1/3 Initiating encrypted S3 session...');
+    setUploadProgress(8);
+    setUploadStage('1/3 Signing Pre-Authorized S3 Session...');
 
     try {
-      // Step 1: Initiate Upload Session & Get Pre-Signed PUT URL
       const session = await api.initiateUpload(token, {
         displayName: displayName.trim(),
-        documentType: documentType.trim().toUpperCase(),
+        documentType: resolvedDocType,
         description: description.trim() || undefined,
         categoryId: selectedCategoryId,
         originalFilename: selectedFile.name,
@@ -211,24 +238,21 @@ export default function UploadScreen() {
         expiryDate: trimmedExpiry || undefined,
       });
 
-      setUploadProgress(15);
-      setUploadStage('2/3 Streaming directly to MinIO S3...');
+      setUploadProgress(18);
+      setUploadStage('2/3 Streaming Directly to MinIO S3...');
 
-      // Step 2: Direct-to-S3 Binary PUT
       await api.uploadBinaryToS3(
         session.uploadUrl,
         selectedFile.uri,
         session.requiredHeaders || { 'Content-Type': selectedFile.mimeType },
         (pct) => {
-          // Map 0-100 upload progress into 15-90% overall bar
-          setUploadProgress(15 + Math.round(pct * 0.75));
+          setUploadProgress(18 + Math.round(pct * 0.72));
         }
       );
 
       setUploadProgress(94);
-      setUploadStage('3/3 Verifying integrity & activating...');
+      setUploadStage('3/3 Verifying SHA-256 & Activating...');
 
-      // Step 3: Complete & Verify Upload in PostgreSQL + S3 HEAD
       const completed = await api.completeUpload(
         token,
         session.documentId,
@@ -243,7 +267,7 @@ export default function UploadScreen() {
         `"${completed.displayName}" has been verified in MinIO S3 and activated.`,
         [
           {
-            text: 'View Vault',
+            text: 'Back to Vault',
             onPress: () => {
               resetForm();
               router.replace('/(tabs)/vault');
@@ -265,170 +289,348 @@ export default function UploadScreen() {
     }
   };
 
+  // Pipeline Stepper active phase calculation
+  const step1Done = Boolean(selectedFile);
+  const step2Done = Boolean(selectedFile && displayName.trim() && selectedCategoryId);
+  const step3Active = uploading || uploadProgress === 100;
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={[styles.topBar, { paddingTop: Math.max(insets.top + 12, 52) }]}>
+      <LinearGradient
+        colors={['#050B16', '#0A1830', '#040914']}
+        style={StyleSheet.absoluteFill}
+        pointerEvents="none"
+      />
+
+      {/* Executive Top Header */}
+      <View style={[styles.topBar, { paddingTop: Math.max(insets.top + 10, 48) }]}>
         <View>
-          <Text style={styles.headerTitle}>Add to Sovereign Vault</Text>
-          <Text style={styles.headerSub}>Direct-to-S3 Private Ingestion • Zero Proxy Bottleneck</Text>
+          <Text style={styles.headerTitle}>Vault Ingestion Studio</Text>
+          <Text style={styles.headerSub}>Zero-Proxy Direct-to-S3 Pipeline</Text>
         </View>
         <View style={styles.shieldPill}>
-          <Ionicons name="lock-closed" size={13} color="#38BDF8" />
-          <Text style={styles.shieldPillText}>S3 PUT</Text>
+          <Ionicons name="shield-checkmark" size={13} color="#4ADE80" />
+          <Text style={styles.shieldPillText}>SHA-256 + S3</Text>
+        </View>
+      </View>
+
+      {/* Interactive 3-Step Visual Pipeline Stepper */}
+      <View style={styles.stepperBar}>
+        <View style={styles.stepNode}>
+          <View style={[styles.stepDot, step1Done ? styles.stepDotDone : styles.stepDotActive]}>
+            {step1Done ? (
+              <Ionicons name="checkmark" size={12} color="#052E16" />
+            ) : (
+              <Text style={styles.stepNum}>1</Text>
+            )}
+          </View>
+          <Text style={[styles.stepText, step1Done && styles.stepTextDone]}>Select</Text>
+        </View>
+
+        <View style={[styles.stepConnector, step1Done && styles.stepConnectorDone]} />
+
+        <View style={styles.stepNode}>
+          <View
+            style={[
+              styles.stepDot,
+              step2Done
+                ? styles.stepDotDone
+                : step1Done
+                ? styles.stepDotActive
+                : styles.stepDotIdle,
+            ]}
+          >
+            {step2Done ? (
+              <Ionicons name="checkmark" size={12} color="#052E16" />
+            ) : (
+              <Text style={styles.stepNum}>2</Text>
+            )}
+          </View>
+          <Text style={[styles.stepText, step2Done && styles.stepTextDone]}>Classify</Text>
+        </View>
+
+        <View style={[styles.stepConnector, step2Done && styles.stepConnectorDone]} />
+
+        <View style={styles.stepNode}>
+          <View
+            style={[
+              styles.stepDot,
+              step3Active ? styles.stepDotActive : styles.stepDotIdle,
+            ]}
+          >
+            <Text style={styles.stepNum}>3</Text>
+          </View>
+          <Text style={[styles.stepText, step3Active && { color: '#38BDF8' }]}>
+            Seal & S3
+          </Text>
         </View>
       </View>
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Source Picker Row */}
-        <View style={styles.sourceRow}>
-          <TouchableOpacity
-            style={styles.sourceCard}
-            onPress={handleScanCamera}
-            disabled={uploading}
-            activeOpacity={0.8}
-          >
-            <View style={[styles.sourceIconCircle, { backgroundColor: 'rgba(56, 189, 248, 0.14)' }]}>
-              <Ionicons name="camera-outline" size={26} color="#38BDF8" />
-            </View>
-            <Text style={styles.sourceTitle}>Scan Document</Text>
-            <Text style={styles.sourceSub}>Camera Capture</Text>
-          </TouchableOpacity>
+        {/* Step 1: Futuristic Dropzone OR Sealed Asset Preview */}
+        {!selectedFile ? (
+          <View style={styles.dropzoneBox}>
+            <View style={[styles.corner, styles.cornerTL]} />
+            <View style={[styles.corner, styles.cornerTR]} />
+            <View style={[styles.corner, styles.cornerBL]} />
+            <View style={[styles.corner, styles.cornerBR]} />
 
-          <TouchableOpacity
-            style={styles.sourceCard}
-            onPress={handlePickDocument}
-            disabled={uploading}
-            activeOpacity={0.8}
-          >
-            <View style={[styles.sourceIconCircle, { backgroundColor: 'rgba(52, 211, 153, 0.14)' }]}>
-              <Ionicons name="document-attach-outline" size={26} color="#34D399" />
+            <Text style={styles.dropzoneTitle}>Capture or Pick Sovereign Document</Text>
+            <Text style={styles.dropzoneSub}>
+              Files stream directly from your device to private MinIO S3 storage
+            </Text>
+
+            <View style={styles.sourceRow}>
+              <TouchableOpacity
+                style={styles.sourceTile}
+                onPress={handleScanCamera}
+                disabled={uploading}
+                activeOpacity={0.82}
+              >
+                <LinearGradient
+                  colors={['rgba(56, 189, 248, 0.22)', 'rgba(14, 165, 233, 0.08)']}
+                  style={styles.sourceIconCircle}
+                >
+                  <Ionicons name="camera-outline" size={26} color="#38BDF8" />
+                </LinearGradient>
+                <Text style={styles.sourceTitle}>Camera Scan</Text>
+                <Text style={styles.sourceHint}>Snap Paper Doc</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.sourceTile}
+                onPress={handlePickDocument}
+                disabled={uploading}
+                activeOpacity={0.82}
+              >
+                <LinearGradient
+                  colors={['rgba(52, 211, 153, 0.22)', 'rgba(16, 185, 129, 0.08)']}
+                  style={styles.sourceIconCircle}
+                >
+                  <Ionicons name="document-attach-outline" size={26} color="#34D399" />
+                </LinearGradient>
+                <Text style={styles.sourceTitle}>Browse Files</Text>
+                <Text style={styles.sourceHint}>PDF, Image, XLSX</Text>
+              </TouchableOpacity>
             </View>
-            <Text style={styles.sourceTitle}>Choose File</Text>
-            <Text style={styles.sourceSub}>PDF, Image, Docs</Text>
-          </TouchableOpacity>
+
+            <View style={styles.formatsStrip}>
+              <Text style={styles.formatsText}>
+                PDF • JPG • PNG • XLSX • DOCX • Max 100 MB Direct Stream
+              </Text>
+            </View>
+          </View>
+        ) : (
+          <LinearGradient
+            colors={['rgba(12, 29, 58, 0.95)', 'rgba(8, 19, 38, 0.95)']}
+            style={styles.sealedFileCard}
+          >
+            <View style={styles.sealedRow}>
+              {selectedFile.isImage ? (
+                <Image source={{ uri: selectedFile.uri }} style={styles.thumbImage} />
+              ) : (
+                <View style={styles.thumbFileBox}>
+                  <Ionicons name="document-text" size={26} color="#38BDF8" />
+                </View>
+              )}
+              <View style={styles.sealedInfo}>
+                <Text style={styles.previewName} numberOfLines={1}>
+                  {selectedFile.name}
+                </Text>
+                <Text style={styles.previewMeta} numberOfLines={1}>
+                  {formatBytes(selectedFile.sizeBytes)} • {selectedFile.mimeType}
+                </Text>
+              </View>
+              {!uploading && (
+                <TouchableOpacity onPress={resetForm} style={styles.clearBtn}>
+                  <Ionicons name="close-circle" size={22} color="#94A3B8" />
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {sha256Preview ? (
+              <View style={styles.shaBadgeRow}>
+                <Ionicons name="finger-print" size={14} color="#4ADE80" />
+                <Text style={styles.hashText} numberOfLines={1}>
+                  SHA-256 Verified: {sha256Preview.slice(0, 14)}...{sha256Preview.slice(-8)}
+                </Text>
+              </View>
+            ) : null}
+          </LinearGradient>
+        )}
+
+        {/* Step 2: Classify */}
+        <Text style={styles.sectionLabel}>DOCUMENT NAME *</Text>
+        <View style={styles.inputBox}>
+          <Ionicons name="create-outline" size={18} color="#64748B" />
+          <TextInput
+            style={styles.textInput}
+            value={displayName}
+            onChangeText={setDisplayName}
+            placeholder="e.g., Indian Passport 2026"
+            placeholderTextColor="#475569"
+            editable={!uploading}
+          />
         </View>
 
-        {/* Selected File Card */}
-        {selectedFile && (
-          <View style={styles.previewCard}>
-            {selectedFile.isImage ? (
-              <Image source={{ uri: selectedFile.uri }} style={styles.thumbImage} />
-            ) : (
-              <View style={styles.thumbFileBox}>
-                <Ionicons name="document-text" size={24} color="#38BDF8" />
-              </View>
-            )}
-            <View style={styles.previewInfo}>
-              <Text style={styles.previewName} numberOfLines={1}>
-                {selectedFile.name}
-              </Text>
-              <Text style={styles.previewMeta}>
-                {formatBytes(selectedFile.sizeBytes)} • {selectedFile.mimeType}
-              </Text>
-              {sha256Preview ? (
-                <Text style={styles.hashText}>
-                  SHA-256: {sha256Preview.slice(0, 10)}...{sha256Preview.slice(-6)}
+        {/* Rich Image-Card Category Carousel */}
+        <Text style={styles.sectionLabel}>VAULT CATEGORY *</Text>
+        {orderedCategories.length === 0 ? (
+          <ActivityIndicator color="#38BDF8" style={{ alignSelf: 'flex-start', marginVertical: 10 }} />
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.catCarousel}
+          >
+            {orderedCategories.map((cat) => {
+              const active = cat.id === selectedCategoryId;
+              const imgSource =
+                CATEGORY_IMAGES[cat.slug] || require('../../assets/Cards/Finance.jpeg');
+              return (
+                <TouchableOpacity
+                  key={cat.id}
+                  onPress={() => setSelectedCategoryId(cat.id)}
+                  disabled={uploading}
+                  activeOpacity={0.85}
+                  style={[styles.miniCatCard, active && styles.miniCatCardActive]}
+                >
+                  <ImageBackground
+                    source={imgSource}
+                    style={styles.miniCatBg}
+                    imageStyle={{ borderRadius: 12 }}
+                    resizeMode="cover"
+                  >
+                    <LinearGradient
+                      colors={['rgba(5, 11, 22, 0.94)', 'rgba(5, 11, 22, 0.55)']}
+                      start={{ x: 0, y: 0.5 }}
+                      end={{ x: 1, y: 0.5 }}
+                      style={StyleSheet.absoluteFill}
+                    />
+                    <View style={styles.miniCatContent}>
+                      <Text style={styles.miniCatTitle} numberOfLines={2}>
+                        {cat.name}
+                      </Text>
+                      {active ? (
+                        <View style={styles.miniCatCheck}>
+                          <Ionicons name="checkmark" size={11} color="#052E16" />
+                        </View>
+                      ) : null}
+                    </View>
+                  </ImageBackground>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
+
+        {/* Icon-Paired Document Type Chips */}
+        <Text style={styles.sectionLabel}>DOCUMENT TYPE *</Text>
+        <View style={styles.typeGrid}>
+          {DOC_TYPE_OPTIONS.map((opt) => {
+            const active = selectedTypeKey === opt.key;
+            return (
+              <TouchableOpacity
+                key={opt.key}
+                style={[styles.typeChip, active && styles.typeChipActive]}
+                onPress={() => setSelectedTypeKey(opt.key)}
+                disabled={uploading}
+                activeOpacity={0.8}
+              >
+                <Ionicons
+                  name={opt.icon as any}
+                  size={14}
+                  color={active ? '#38BDF8' : '#94A3B8'}
+                />
+                <Text style={[styles.typeChipText, active && styles.typeChipTextActive]}>
+                  {opt.label}
                 </Text>
-              ) : null}
-            </View>
-            {!uploading && (
-              <TouchableOpacity onPress={resetForm} style={styles.clearButton}>
-                <Ionicons name="close-circle" size={22} color="#64748B" />
               </TouchableOpacity>
-            )}
+            );
+          })}
+        </View>
+
+        {selectedTypeKey === 'OTHER' && (
+          <View style={[styles.inputBox, { marginTop: 10 }]}>
+            <Ionicons name="pricetag-outline" size={18} color="#38BDF8" />
+            <TextInput
+              style={styles.textInput}
+              value={customDocType}
+              onChangeText={setCustomDocType}
+              placeholder="Custom type (e.g., RENTAL_DEED)"
+              placeholderTextColor="#475569"
+              editable={!uploading}
+            />
           </View>
         )}
 
-        {/* Document Name */}
-        <Text style={styles.label}>DOCUMENT NAME *</Text>
-        <TextInput
-          style={styles.input}
-          value={displayName}
-          onChangeText={setDisplayName}
-          placeholder="e.g., Indian Passport 2026"
-          placeholderTextColor="#475569"
-          editable={!uploading}
-        />
-
-        {/* Category Chips */}
-        <Text style={styles.label}>VAULT CATEGORY *</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
-        >
-          {categories.map((cat) => {
-            const active = cat.id === selectedCategoryId;
-            return (
+        {/* Expiry Date + Quick Validity Presets */}
+        <View style={styles.expiryHeaderRow}>
+          <Text style={[styles.sectionLabel, { marginTop: 16, marginBottom: 6 }]}>
+            EXPIRY GUARD (OPTIONAL)
+          </Text>
+          <View style={styles.quickPresetsRow}>
+            {[
+              { label: '+1 Yr', yrs: 1 },
+              { label: '+5 Yrs', yrs: 5 },
+              { label: '+10 Yrs', yrs: 10 },
+            ].map((p) => (
               <TouchableOpacity
-                key={cat.id}
-                style={[styles.chip, active && styles.chipActive]}
-                onPress={() => setSelectedCategoryId(cat.id)}
+                key={p.label}
+                style={styles.quickPresetBtn}
+                onPress={() => setExpiryDate(computeFutureIsoDate(p.yrs))}
                 disabled={uploading}
               >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {cat.name}
-                </Text>
+                <Text style={styles.quickPresetText}>{p.label}</Text>
               </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-
-        {/* Document Type Presets + Input */}
-        <Text style={styles.label}>DOCUMENT TYPE *</Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
-        >
-          {DOC_TYPE_PRESETS.map((preset) => {
-            const active = documentType.toUpperCase() === preset;
-            return (
+            ))}
+            {expiryDate.length > 0 && (
               <TouchableOpacity
-                key={preset}
-                style={[styles.chipSmall, active && styles.chipActive]}
-                onPress={() => setDocumentType(preset)}
+                style={[styles.quickPresetBtn, { borderColor: 'rgba(239, 68, 68, 0.35)' }]}
+                onPress={() => setExpiryDate('')}
                 disabled={uploading}
               >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                  {preset}
-                </Text>
+                <Text style={[styles.quickPresetText, { color: '#F87171' }]}>Clear</Text>
               </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+            )}
+          </View>
+        </View>
 
-        {/* Expiry Date */}
-        <Text style={styles.label}>EXPIRY DATE (OPTIONAL • YYYY-MM-DD)</Text>
-        <TextInput
-          style={styles.input}
-          value={expiryDate}
-          onChangeText={setExpiryDate}
-          placeholder="e.g., 2034-10-15"
-          placeholderTextColor="#475569"
-          editable={!uploading}
-        />
+        <View style={styles.inputBox}>
+          <Ionicons name="calendar-outline" size={18} color="#64748B" />
+          <TextInput
+            style={styles.textInput}
+            value={expiryDate}
+            onChangeText={setExpiryDate}
+            placeholder="YYYY-MM-DD (e.g., 2034-10-15)"
+            placeholderTextColor="#475569"
+            editable={!uploading}
+          />
+        </View>
 
-        {/* Description */}
-        <Text style={styles.label}>NOTES (OPTIONAL)</Text>
-        <TextInput
-          style={[styles.input, styles.textArea]}
-          value={description}
-          onChangeText={setDescription}
-          placeholder="Policy number, issuing authority, or notes..."
-          placeholderTextColor="#475569"
-          multiline
-          numberOfLines={2}
-          editable={!uploading}
-        />
+        {/* Notes */}
+        <Text style={styles.sectionLabel}>NOTES (OPTIONAL)</Text>
+        <View style={[styles.inputBox, styles.textAreaBox]}>
+          <TextInput
+            style={[styles.textInput, styles.textAreaInput]}
+            value={description}
+            onChangeText={setDescription}
+            placeholder="Policy number, issuing authority, or vault notes..."
+            placeholderTextColor="#475569"
+            multiline
+            numberOfLines={2}
+            editable={!uploading}
+          />
+        </View>
 
-        {/* Progress Bar */}
+        {/* Live S3 Streaming Progress Card */}
         {uploading && (
           <View style={styles.progressBox}>
             <View style={styles.progressHeader}>
@@ -436,20 +638,25 @@ export default function UploadScreen() {
               <Text style={styles.progressPctText}>{uploadProgress}%</Text>
             </View>
             <View style={styles.progressTrack}>
-              <View style={[styles.progressFill, { width: `${uploadProgress}%` }]} />
+              <LinearGradient
+                colors={['#38BDF8', '#2563EB']}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={[styles.progressFill, { width: `${uploadProgress}%` }]}
+              />
             </View>
           </View>
         )}
 
-        {/* Submit Button */}
+        {/* Primary CTA */}
         <TouchableOpacity
-          style={[styles.uploadButtonWrapper, uploading && styles.uploadButtonDisabled]}
+          style={[styles.uploadButtonWrapper, uploading && { opacity: 0.7 }]}
           onPress={handleEncryptAndUpload}
           disabled={uploading}
-          activeOpacity={0.85}
+          activeOpacity={0.86}
         >
           <LinearGradient
-            colors={['#0EA5E9', '#0284C7', '#0369A1']}
+            colors={['#22B8FF', '#0284C7', '#0055D4']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
             style={styles.uploadGradient}
@@ -459,7 +666,7 @@ export default function UploadScreen() {
             ) : (
               <>
                 <Ionicons name="cloud-upload-outline" size={20} color="#FFFFFF" />
-                <Text style={styles.uploadButtonText}>UPLOAD DIRECT TO S3 VAULT</Text>
+                <Text style={styles.uploadButtonText}>ENCRYPT & UPLOAD TO S3 VAULT</Text>
               </>
             )}
           </LinearGradient>
@@ -472,20 +679,20 @@ export default function UploadScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#070B14',
+    backgroundColor: '#040914',
   },
   topBar: {
-    paddingHorizontal: 20,
-    paddingBottom: 16,
-    backgroundColor: '#0B1120',
+    paddingHorizontal: 18,
+    paddingBottom: 14,
+    backgroundColor: 'rgba(8, 17, 34, 0.92)',
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: 'rgba(56, 189, 248, 0.14)',
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
   headerTitle: {
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '800',
     color: '#FFFFFF',
   },
@@ -498,80 +705,205 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: 'rgba(20, 83, 45, 0.5)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.3)',
+    borderColor: 'rgba(74, 222, 128, 0.45)',
   },
   shieldPillText: {
-    color: '#38BDF8',
+    color: '#86EFAC',
     fontSize: 10,
     fontWeight: '700',
   },
+  stepperBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 24,
+    backgroundColor: 'rgba(6, 14, 28, 0.7)',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(30, 41, 59, 0.7)',
+  },
+  stepNode: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  stepDot: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepDotIdle: {
+    backgroundColor: '#1E293B',
+  },
+  stepDotActive: {
+    backgroundColor: '#0284C7',
+    borderWidth: 1,
+    borderColor: '#38BDF8',
+  },
+  stepDotDone: {
+    backgroundColor: '#4ADE80',
+  },
+  stepNum: {
+    color: '#FFFFFF',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  stepText: {
+    color: '#94A3B8',
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  stepTextDone: {
+    color: '#86EFAC',
+  },
+  stepConnector: {
+    flex: 1,
+    height: 1.5,
+    backgroundColor: '#1E293B',
+    marginHorizontal: 8,
+  },
+  stepConnectorDone: {
+    backgroundColor: '#22C55E',
+  },
   scrollContent: {
-    padding: 20,
-    paddingBottom: 40,
+    padding: 18,
+    paddingBottom: 42,
+  },
+  dropzoneBox: {
+    position: 'relative',
+    backgroundColor: 'rgba(11, 23, 46, 0.78)',
+    borderRadius: 18,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: 'rgba(56, 189, 248, 0.38)',
+    padding: 16,
+    marginBottom: 8,
+  },
+  corner: {
+    position: 'absolute',
+    width: 12,
+    height: 12,
+    borderColor: '#38BDF8',
+  },
+  cornerTL: {
+    top: -1,
+    left: -1,
+    borderTopWidth: 2,
+    borderLeftWidth: 2,
+    borderTopLeftRadius: 6,
+  },
+  cornerTR: {
+    top: -1,
+    right: -1,
+    borderTopWidth: 2,
+    borderRightWidth: 2,
+    borderTopRightRadius: 6,
+  },
+  cornerBL: {
+    bottom: -1,
+    left: -1,
+    borderBottomWidth: 2,
+    borderLeftWidth: 2,
+    borderBottomLeftRadius: 6,
+  },
+  cornerBR: {
+    bottom: -1,
+    right: -1,
+    borderBottomWidth: 2,
+    borderRightWidth: 2,
+    borderBottomRightRadius: 6,
+  },
+  dropzoneTitle: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  dropzoneSub: {
+    color: '#94A3B8',
+    fontSize: 11.5,
+    textAlign: 'center',
+    marginTop: 4,
+    marginBottom: 14,
   },
   sourceRow: {
     flexDirection: 'row',
-    gap: 12,
-    marginBottom: 18,
+    gap: 10,
   },
-  sourceCard: {
+  sourceTile: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: 'rgba(6, 15, 32, 0.85)',
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: '#1E293B',
-    padding: 16,
+    borderColor: 'rgba(56, 189, 248, 0.22)',
+    paddingVertical: 14,
     alignItems: 'center',
   },
   sourceIconCircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 10,
+    marginBottom: 8,
   },
   sourceTitle: {
     color: '#F8FAFC',
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
   },
-  sourceSub: {
+  sourceHint: {
     color: '#64748B',
     fontSize: 11,
     marginTop: 2,
   },
-  previewCard: {
+  formatsStrip: {
+    marginTop: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(30, 41, 59, 0.8)',
+    alignItems: 'center',
+  },
+  formatsText: {
+    color: '#64748B',
+    fontSize: 10,
+    fontWeight: '600',
+    letterSpacing: 0.4,
+  },
+  sealedFileCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.4)',
+    padding: 12,
+    marginBottom: 8,
+  },
+  sealedRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.9)',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.35)',
-    padding: 12,
-    marginBottom: 18,
     gap: 12,
   },
   thumbImage: {
-    width: 48,
-    height: 48,
+    width: 50,
+    height: 50,
     borderRadius: 10,
     backgroundColor: '#1E293B',
   },
   thumbFileBox: {
-    width: 48,
-    height: 48,
+    width: 50,
+    height: 50,
     borderRadius: 10,
-    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  previewInfo: {
+  sealedInfo: {
     flex: 1,
   },
   previewName: {
@@ -582,80 +914,159 @@ const styles = StyleSheet.create({
   previewMeta: {
     color: '#94A3B8',
     fontSize: 11,
-    marginTop: 2,
-  },
-  hashText: {
-    color: '#34D399',
-    fontSize: 10,
-    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     marginTop: 3,
   },
-  clearButton: {
+  clearBtn: {
     padding: 4,
   },
-  label: {
+  shaBadgeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 10,
+    paddingTop: 9,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(30, 41, 59, 0.8)',
+  },
+  hashText: {
+    color: '#4ADE80',
+    fontSize: 10.5,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    flex: 1,
+  },
+  sectionLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: '800',
     color: '#94A3B8',
     letterSpacing: 0.9,
-    marginTop: 14,
+    marginTop: 16,
     marginBottom: 8,
   },
-  input: {
-    backgroundColor: '#0F172A',
+  inputBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(11, 23, 46, 0.85)',
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#1E293B',
+    borderColor: 'rgba(56, 189, 248, 0.2)',
+    paddingHorizontal: 13,
+    height: 48,
+    gap: 10,
+  },
+  textInput: {
+    flex: 1,
     color: '#FFFFFF',
     fontSize: 14,
-    paddingHorizontal: 14,
-    height: 48,
   },
-  textArea: {
-    height: 74,
-    paddingTop: 12,
+  textAreaBox: {
+    height: 76,
+    alignItems: 'flex-start',
+    paddingTop: 11,
+  },
+  textAreaInput: {
     textAlignVertical: 'top',
   },
-  chipsScroll: {
-    gap: 8,
+  catCarousel: {
+    gap: 10,
     paddingVertical: 2,
   },
-  chip: {
-    backgroundColor: '#0F172A',
+  miniCatCard: {
+    width: 142,
+    height: 66,
+    borderRadius: 13,
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: '#1E293B',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 20,
+    borderColor: 'rgba(148, 163, 184, 0.22)',
   },
-  chipSmall: {
-    backgroundColor: '#0F172A',
+  miniCatCardActive: {
+    borderColor: '#38BDF8',
+    borderWidth: 2,
+  },
+  miniCatBg: {
+    flex: 1,
+  },
+  miniCatContent: {
+    flex: 1,
+    padding: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  miniCatTitle: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+    flex: 1,
+    lineHeight: 15,
+  },
+  miniCatCheck: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#4ADE80',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 4,
+  },
+  typeGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  typeChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(11, 23, 46, 0.85)',
     borderWidth: 1,
-    borderColor: '#1E293B',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    borderColor: 'rgba(56, 189, 248, 0.18)',
+    paddingHorizontal: 11,
+    paddingVertical: 8,
     borderRadius: 16,
   },
-  chipActive: {
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
+  typeChipActive: {
+    backgroundColor: 'rgba(14, 165, 233, 0.18)',
     borderColor: '#38BDF8',
   },
-  chipText: {
+  typeChipText: {
     color: '#94A3B8',
     fontSize: 12,
     fontWeight: '600',
   },
-  chipTextActive: {
+  typeChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+  },
+  expiryHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  quickPresetsRow: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 8,
+  },
+  quickPresetBtn: {
+    backgroundColor: 'rgba(14, 165, 233, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  quickPresetText: {
     color: '#38BDF8',
+    fontSize: 10.5,
     fontWeight: '700',
   },
   progressBox: {
-    backgroundColor: '#0F172A',
-    borderRadius: 12,
+    backgroundColor: 'rgba(11, 23, 46, 0.92)',
+    borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.3)',
-    marginTop: 20,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    marginTop: 18,
   },
   progressHeader: {
     flexDirection: 'row',
@@ -670,7 +1081,7 @@ const styles = StyleSheet.create({
   progressPctText: {
     color: '#38BDF8',
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   progressTrack: {
     height: 6,
@@ -680,20 +1091,16 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: '#38BDF8',
   },
   uploadButtonWrapper: {
     borderRadius: 14,
     overflow: 'hidden',
-    marginTop: 24,
+    marginTop: 22,
     shadowColor: '#0EA5E9',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
+    shadowOpacity: 0.42,
+    shadowRadius: 14,
     elevation: 6,
-  },
-  uploadButtonDisabled: {
-    opacity: 0.65,
   },
   uploadGradient: {
     height: 54,
