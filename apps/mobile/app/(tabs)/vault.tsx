@@ -129,7 +129,7 @@ export default function VaultHomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
-  const { user, token } = useAuth();
+  const { user, token, urgentReminderCount, refreshReminderBadge } = useAuth();
 
   const [categories, setCategories] = useState<VaultCategory[]>([]);
   const [documents, setDocuments] = useState<VaultDocument[]>([]);
@@ -159,6 +159,7 @@ export default function VaultHomeScreen() {
   useFocusEffect(
     useCallback(() => {
       fetchData();
+      refreshReminderBadge();
     }, [fetchData])
   );
 
@@ -240,6 +241,13 @@ export default function VaultHomeScreen() {
             activeOpacity={0.75}
           >
             <Ionicons name="notifications-outline" size={20} color="#E2E8F0" />
+            {urgentReminderCount > 0 ? (
+              <View style={styles.bellBadge}>
+                <Text style={styles.bellBadgeText}>
+                  {urgentReminderCount > 9 ? '9+' : urgentReminderCount}
+                </Text>
+              </View>
+            ) : null}
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -663,6 +671,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   bellButton: {
+    position: 'relative',
     width: 38,
     height: 38,
     borderRadius: 19,
@@ -671,6 +680,25 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(56, 189, 248, 0.25)',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#040914',
+  },
+  bellBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
   },
   avatarButton: {
     width: 38,

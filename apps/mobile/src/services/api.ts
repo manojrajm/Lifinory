@@ -169,6 +169,52 @@ export interface AvatarUploadAuthorization {
   expiresAt: string;
 }
 
+export type ReminderRecurrence = 'NONE' | 'MONTHLY' | 'YEARLY';
+export type ReminderUrgency = 'OVERDUE' | 'CRITICAL' | 'UPCOMING' | 'SCHEDULED' | 'COMPLETED';
+
+export interface ReminderItem {
+  id: string;
+  sourceType: 'DOCUMENT' | 'CUSTOM';
+  documentId?: string | null;
+  reminderId?: string | null;
+  title: string;
+  notes?: string | null;
+  categoryName: string;
+  categorySlug: string;
+  dueDate: string;
+  daysRemaining: number;
+  urgency: ReminderUrgency;
+  recurrence: ReminderRecurrence;
+  leadDays: number[];
+  alertHour: number;
+  alertMinute: number;
+  status: 'ACTIVE' | 'SNOOZED' | 'COMPLETED';
+  snoozedUntil?: string | null;
+  completedAt?: string | null;
+}
+
+export interface ReminderFeedResponse {
+  compliancePercent: number;
+  totalActiveCount: number;
+  overdueCount: number;
+  due7Count: number;
+  due30Count: number;
+  healthyCount: number;
+  urgentBadgeCount: number;
+  items: ReminderItem[];
+}
+
+export interface CreateReminderPayload {
+  title: string;
+  notes?: string;
+  dueDate: string;
+  documentId?: string;
+  recurrence?: ReminderRecurrence;
+  leadDays?: number[];
+  alertHour?: number;
+  alertMinute?: number;
+}
+
 /**
  * Formats byte count into a human-readable string (e.g., "1.4 MB", "420 KB").
  */
@@ -567,6 +613,78 @@ export const api = {
     await jsonRequest<{ message: string }>('/users/me/sessions/other', {
       method: 'DELETE',
       token,
+    });
+  },
+
+  async getReminderFeed(token: string): Promise<ReminderFeedResponse> {
+    return jsonRequest<ReminderFeedResponse>('/reminders/feed', {
+      method: 'GET',
+      token,
+    });
+  },
+
+  async createReminder(token: string, payload: CreateReminderPayload): Promise<{ id: string }> {
+    return jsonRequest<{ id: string }>('/reminders', {
+      method: 'POST',
+      token,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateReminder(
+    token: string,
+    reminderId: string,
+    payload: Partial<CreateReminderPayload>
+  ): Promise<void> {
+    await jsonRequest<{ message: string }>(`/reminders/${reminderId}`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async completeReminder(token: string, reminderId: string): Promise<void> {
+    await jsonRequest<{ message: string }>(`/reminders/${reminderId}/complete`, {
+      method: 'POST',
+      token,
+    });
+  },
+
+  async snoozeReminder(token: string, reminderId: string, days: number): Promise<void> {
+    await jsonRequest<{ message: string }>(`/reminders/${reminderId}/snooze`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ days }),
+    });
+  },
+
+  async deleteReminder(token: string, reminderId: string): Promise<void> {
+    const res = await fetch(`${API_BASE_URL}/reminders/${reminderId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new Error('Failed to delete reminder.');
+    }
+  },
+
+  async snoozeDocumentReminder(token: string, documentId: string, days: number): Promise<void> {
+    await jsonRequest<{ message: string }>(`/reminders/documents/${documentId}/snooze`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ days }),
+    });
+  },
+
+  async renewDocumentExpiry(
+    token: string,
+    documentId: string,
+    newExpiryDate: string
+  ): Promise<void> {
+    await jsonRequest<{ message: string }>(`/reminders/documents/${documentId}/renew`, {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ newExpiryDate }),
     });
   },
 };

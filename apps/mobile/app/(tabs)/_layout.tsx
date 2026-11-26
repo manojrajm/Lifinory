@@ -3,11 +3,13 @@ import { Tabs } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Platform, View, StyleSheet } from 'react-native';
+import { Platform, View, Text, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuth } from '../../src/context/AuthContext';
 
 export default function TabLayout() {
   const insets = useSafeAreaInsets();
+  const { urgentReminderCount } = useAuth();
   const bottomPad = Math.max(insets.bottom, Platform.OS === 'ios' ? 24 : 10);
 
   return (
@@ -52,11 +54,20 @@ export default function TabLayout() {
           options={{
             title: 'Reminders',
             tabBarIcon: ({ color, focused }) => (
-              <Ionicons
-                name={focused ? 'notifications' : 'notifications-outline'}
-                size={22}
-                color={color as string}
-              />
+              <View style={styles.tabIconWrap}>
+                <Ionicons
+                  name={focused ? 'notifications' : 'notifications-outline'}
+                  size={22}
+                  color={color as string}
+                />
+                {urgentReminderCount > 0 ? (
+                  <View style={styles.tabBadge}>
+                    <Text style={styles.tabBadgeText}>
+                      {urgentReminderCount > 9 ? '9+' : urgentReminderCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             ),
           }}
         />
@@ -131,5 +142,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: 'rgba(186, 230, 253, 0.45)',
+  },
+  tabIconWrap: {
+    position: 'relative',
+  },
+  tabBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -8,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#061022',
+  },
+  tabBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
   },
 });

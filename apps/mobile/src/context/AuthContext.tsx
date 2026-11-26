@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { api, LoginResponse, UserProfile } from '../services/api';
 import { biometricService, BiometricCapability } from '../services/biometricService';
+import { syncLocalReminderNotifications } from '../services/notificationService';
 
 export interface LoginOutcome {
   mfaRequired: boolean;
@@ -18,12 +19,15 @@ interface AuthContextType {
   isBiometricsEnabled: boolean;
   requireDocPassword: boolean;
   docLockTimeoutSeconds: number;
+  urgentReminderCount: number;
   login: (email: string, password: string) => Promise<LoginOutcome>;
   completeTwoFactorLogin: (challengeToken: string, code: string, email: string) => Promise<void>;
   loginWithBiometrics: () => Promise<boolean>;
   setBiometricsPreference: (enabled: boolean) => Promise<boolean>;
   setRequireDocPasswordPreference: (enabled: boolean) => Promise<void>;
   setDocLockTimeoutPreference: (seconds: number) => Promise<void>;
+  setUrgentReminderCount: (count: number) => void;
+  refreshReminderBadge: () => Promise<void>;
   updateUserProfileState: (profile: UserProfile) => void;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -43,12 +47,15 @@ const AuthContext = createContext<AuthContextType>({
   isBiometricsEnabled: false,
   requireDocPassword: true,
   docLockTimeoutSeconds: 300,
+  urgentReminderCount: 0,
   login: async () => ({ mfaRequired: false }),
   completeTwoFactorLogin: async () => {},
   loginWithBiometrics: async () => false,
   setBiometricsPreference: async () => false,
   setRequireDocPasswordPreference: async () => {},
   setDocLockTimeoutPreference: async () => {},
+  setUrgentReminderCount: () => {},
+  refreshReminderBadge: async () => {},
   updateUserProfileState: () => {},
   logout: async () => {},
   refreshProfile: async () => {},
@@ -89,6 +96,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isBiometricsEnabled, setIsBiometricsEnabled] = useState<boolean>(false);
   const [requireDocPassword, setRequireDocPassword] = useState<boolean>(true);
   const [docLockTimeoutSeconds, setDocLockTimeoutSeconds] = useState<number>(300);
+  const [urgentReminderCount, setUrgentReminderCount] = useState<number>(0);
 
   useEffect(() => {
     initAuthAndBiometrics();
@@ -119,6 +127,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           const profile = await api.getCurrentUser(storedToken);
           setUser(profile);
+          api.getReminderFeed(storedToken)
+            .then((feed) => {
+              setUrgentReminderCount(feed.urgentBadgeCount);
+              syncLocalReminderNotifications(feed.items);
+            })
+            .catch(() => {});
         } catch {
           await secureStorage.deleteItem(TOKEN_KEY);
           setToken(null);
@@ -148,6 +162,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const profile = await api.getCurrentUser(authRes.accessToken);
     setUser(profile);
+    api.getReminderFeed(authRes.accessToken)
+      .then((feed) => {
+        setUrgentReminderCount(feed.urgentBadgeCount);
+        syncLocalReminderNotifications(feed.items);
+      })
+      .catch(() => {});
   };
 
   const login = async (email: string, password: string): Promise<LoginOutcome> => {
@@ -242,6 +262,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await secureStorage.deleteItem(TOKEN_KEY);
     setToken(null);
     setUser(null);
+    setUrgentReminderCount(0);
   };
 
   const refreshProfile = async () => {
@@ -249,6 +270,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const profile = await api.getCurrentUser(token);
       setUser(profile);
+    } catch {}
+  };
+
+  const refreshReminderBadge = async () => {
+    if (!token) return;
+    try {
+      const feed = await api.getReminderFeed(token);
+      setUrgentReminderCount(feed.urgentBadgeCount);
+      await syncLocalReminderNotifications(feed.items);
     } catch {}
   };
 
@@ -262,12 +292,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isBiometricsEnabled,
         requireDocPassword,
         docLockTimeoutSeconds,
+        urgentReminderCount,
         login,
         completeTwoFactorLogin,
         loginWithBiometrics,
         setBiometricsPreference,
         setRequireDocPasswordPreference,
         setDocLockTimeoutPreference,
+        setUrgentReminderCount,
+        refreshReminderBadge,
         updateUserProfileState,
         logout,
         refreshProfile,

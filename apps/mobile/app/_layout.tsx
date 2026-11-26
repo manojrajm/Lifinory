@@ -1,10 +1,35 @@
 import 'react-native-gesture-handler';
-import React from 'react';
-import { Stack } from 'expo-router';
+import React, { useEffect } from 'react';
+import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { Platform } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider } from '../src/context/AuthContext';
+import { configureNotifications } from '../src/services/notificationService';
+
+function NotificationNavigationBridge() {
+  const router = useRouter();
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    configureNotifications();
+
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data as Record<string, string> | undefined;
+      if (data?.documentId) {
+        router.push(`/document/${data.documentId}`);
+      } else {
+        router.push('/(tabs)/reminders');
+      }
+    });
+
+    return () => sub.remove();
+  }, [router]);
+
+  return null;
+}
 
 export default function RootLayout() {
   return (
@@ -12,6 +37,7 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <AuthProvider>
           <StatusBar style="light" />
+          <NotificationNavigationBridge />
           <Stack
             screenOptions={{
               headerShown: false,

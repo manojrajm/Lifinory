@@ -23,6 +23,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useAuth } from '../../src/context/AuthContext';
 import { api, VaultCategory, formatBytes } from '../../src/services/api';
 import { CATEGORY_IMAGES, CATEGORY_ORDER } from '../../src/constants/categories';
+import { DatePickerField } from '../../src/components/DatePickerField';
 
 interface SelectedFile {
   uri: string;
@@ -56,7 +57,7 @@ export default function UploadScreen() {
   const router = useRouter();
   const { categoryId: initialCategoryId } = useLocalSearchParams<{ categoryId?: string }>();
   const insets = useSafeAreaInsets();
-  const { token } = useAuth();
+  const { token, refreshReminderBadge } = useAuth();
 
   const [categories, setCategories] = useState<VaultCategory[]>([]);
   const [selectedFile, setSelectedFile] = useState<SelectedFile | null>(null);
@@ -261,6 +262,7 @@ export default function UploadScreen() {
 
       setUploadProgress(100);
       setUploadStage('Vault Ingestion Complete!');
+      refreshReminderBadge();
 
       Alert.alert(
         'Secured in Vault',
@@ -603,17 +605,13 @@ export default function UploadScreen() {
           </View>
         </View>
 
-        <View style={styles.inputBox}>
-          <Ionicons name="calendar-outline" size={18} color="#64748B" />
-          <TextInput
-            style={styles.textInput}
-            value={expiryDate}
-            onChangeText={setExpiryDate}
-            placeholder="YYYY-MM-DD (e.g., 2034-10-15)"
-            placeholderTextColor="#475569"
-            editable={!uploading}
-          />
-        </View>
+        <DatePickerField
+          value={expiryDate}
+          onChange={setExpiryDate}
+          placeholder="Select expiry date (e.g., 15 Oct 2034)"
+          disabled={uploading}
+          allowClear
+        />
 
         {/* Notes */}
         <Text style={styles.sectionLabel}>NOTES (OPTIONAL)</Text>
