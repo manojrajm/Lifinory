@@ -7,19 +7,22 @@
     "icon": "./assets/Logoicon.png",
     "scheme": "lifnory",
     "userInterfaceStyle": "dark",
+    "backgroundColor": "#040914",
     "newArchEnabled": false,
     "splash": {
       "image": "./assets/Logoicon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#0B1120"
+      "backgroundColor": "#040914"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "backgroundColor": "#040914"
     },
     "android": {
+      "backgroundColor": "#040914",
       "adaptiveIcon": {
         "foregroundImage": "./assets/Logoicon.png",
-        "backgroundColor": "#0B1120"
+        "backgroundColor": "#040914"
       }
     },
     "web": {

@@ -10,6 +10,8 @@ export default function TabLayout() {
       <Tabs
         screenOptions={{
           headerShown: false,
+          animation: 'fade',
+          sceneStyle: { backgroundColor: '#040914' },
         }}
         tabBar={(props) => <CurvedTabBar {...props} />}
       >

@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,11 @@ import {
   RefreshControl,
   TouchableOpacity,
   ActivityIndicator,
-  ImageBackground,
+  Image,
+  Animated,
+  Easing,
+  BackHandler,
+  useWindowDimensions,
 } from 'react-native';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -48,19 +52,78 @@ function formatUploadedDate(isoDate?: string): string {
 }
 
 export default function CategoryDetailScreen() {
-  const { id, slug, name } = useLocalSearchParams<{
+  const { id, slug, name, ox, oy, ow, oh } = useLocalSearchParams<{
     id: string;
     slug?: string;
     name?: string;
+    ox?: string;
+    oy?: string;
+    ow?: string;
+    oh?: string;
   }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const { token } = useAuth();
 
   const [documents, setDocuments] = useState<VaultDocument[]>([]);
   const [activeFilter, setActiveFilter] = useState<FilterTab>('ALL');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  const originMetrics = useMemo(() => {
+    const sw = Math.max(320, screenWidth);
+    const sh = Math.max(640, screenHeight);
+    const cardW = ow ? parseFloat(ow) : sw * 0.44;
+    const cardH = oh ? parseFloat(oh) : 92;
+    const cardX = ox ? parseFloat(ox) : sw / 2 - cardW / 2;
+    const cardY = oy ? parseFloat(oy) : sh * 0.45;
+    return { sw, sh, cardX, cardY, cardW, cardH };
+  }, [ox, oy, ow, oh, screenWidth, screenHeight]);
+
+  // Animated values (clipped window bounds + separate opacity fade at final merge)
+  const zoomProgress = useRef(new Animated.Value(0)).current;
+  const windowOpacity = useRef(new Animated.Value(1)).current;
+  const isClosingRef = useRef(false);
+
+  useEffect(() => {
+    Animated.timing(zoomProgress, {
+      toValue: 1,
+      duration: 430,
+      easing: Easing.bezier(0.2, 0.9, 0.25, 1),
+      useNativeDriver: false,
+    }).start();
+  }, [zoomProgress]);
+
+  const handleBackZoomOut = useCallback(() => {
+    if (isClosingRef.current) return;
+    isClosingRef.current = true;
+
+    Animated.sequence([
+      Animated.timing(zoomProgress, {
+        toValue: 0,
+        duration: 380,
+        easing: Easing.bezier(0.32, 0.05, 0.22, 1),
+        useNativeDriver: false,
+      }),
+      Animated.timing(windowOpacity, {
+        toValue: 0,
+        duration: 70,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: false,
+      }),
+    ]).start(() => {
+      router.back();
+    });
+  }, [zoomProgress, windowOpacity, router]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      handleBackZoomOut();
+      return true;
+    });
+    return () => sub.remove();
+  }, [handleBackZoomOut]);
 
   const fetchCategoryDocs = useCallback(async () => {
     if (!token || !id) return;
@@ -113,14 +176,74 @@ export default function CategoryDetailScreen() {
     CATEGORY_SUBTITLES[categorySlug] ||
     'Keep your sovereign vault documents safe and organized.';
 
+  const animLeft = zoomProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [originMetrics.cardX, 0],
+  });
+  const animTop = zoomProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [originMetrics.cardY, 0],
+  });
+  const animWidth = zoomProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [originMetrics.cardW, originMetrics.sw],
+  });
+  const animHeight = zoomProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [originMetrics.cardH, originMetrics.sh],
+  });
+  const animRadius = zoomProgress.interpolate({
+    inputRange: [0, 0.85, 1],
+    outputRange: [16, 16, 0],
+  });
+  const backdropOpacity = zoomProgress.interpolate({
+    inputRange: [0, 0.35, 1],
+    outputRange: [0, 0.55, 0.88],
+  });
+  const cardCoverOpacity = zoomProgress.interpolate({
+    inputRange: [0, 0.25, 0.55, 1],
+    outputRange: [1, 0.85, 0, 0],
+  });
+  const detailOpacity = zoomProgress.interpolate({
+    inputRange: [0, 0.22, 0.68, 1],
+    outputRange: [0, 0.25, 0.92, 1],
+  });
+
   return (
-    <View style={styles.container}>
-      {/* Deep midnight obsidian gradient backdrop */}
-      <LinearGradient
-        colors={['#050B16', '#081326', '#040914']}
-        style={StyleSheet.absoluteFill}
-        pointerEvents="none"
-      />
+    <View style={styles.transparentHost}>
+      {/* Dimmed Home screen remains visible underneath during expand & reverse merge */}
+      <Animated.View style={[styles.scrimBackdrop, { opacity: backdropOpacity }]} />
+
+      <Animated.View
+        style={[
+          styles.flyingWindow,
+          {
+            left: animLeft,
+            top: animTop,
+            width: animWidth,
+            height: animHeight,
+            borderRadius: animRadius,
+            opacity: windowOpacity,
+          },
+        ]}
+      >
+        {/* Full-Width Detail Content anchored at (0,0) inside clipped window */}
+        <Animated.View
+          style={[
+            styles.fixedPageCanvas,
+            {
+              width: originMetrics.sw,
+              height: originMetrics.sh,
+              opacity: detailOpacity,
+            },
+          ]}
+        >
+          {/* Deep midnight obsidian gradient backdrop */}
+          <LinearGradient
+            colors={['#050B16', '#081326', '#040914']}
+            style={StyleSheet.absoluteFill}
+            pointerEvents="none"
+          />
 
       <ScrollView
         contentContainerStyle={[
@@ -132,12 +255,14 @@ export default function CategoryDetailScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38BDF8" />
         }
       >
-        {/* 1. FULL-BLEED HERO IMAGE HEADER */}
-        <ImageBackground
-          source={heroSource}
-          style={[styles.heroBanner, { paddingTop: Math.max(insets.top + 8, 44) }]}
-          resizeMode="cover"
-        >
+        {/* 1. FULL-BLEED HERO IMAGE HEADER (fadeDuration=0 prevents white/empty frame on Android) */}
+        <View style={[styles.heroBanner, { paddingTop: Math.max(insets.top + 8, 44) }]}>
+          <Image
+            source={heroSource}
+            fadeDuration={0}
+            resizeMode="cover"
+            style={styles.heroBannerImage}
+          />
           {/* Top-and-bottom seamless dark gradient scrim */}
           <LinearGradient
             colors={[
@@ -155,7 +280,7 @@ export default function CategoryDetailScreen() {
           <View style={styles.heroNavRow}>
             <TouchableOpacity
               style={styles.backBtn}
-              onPress={() => router.back()}
+              onPress={handleBackZoomOut}
               activeOpacity={0.75}
             >
               <Ionicons name="arrow-back" size={20} color="#FFFFFF" />
@@ -170,9 +295,10 @@ export default function CategoryDetailScreen() {
           <View style={styles.heroFooterTextWrap}>
             <Text style={styles.heroSubtitle}>{heroSubtitle}</Text>
           </View>
-        </ImageBackground>
+        </View>
 
-        {/* 2. FILTER PILLS: All | Verified | Pending */}
+        {/* 2. FILTER PILLS + LIST */}
+        <View>
         <View style={styles.pillsRow}>
           <TouchableOpacity
             onPress={() => setActiveFilter('ALL')}
@@ -311,6 +437,7 @@ export default function CategoryDetailScreen() {
             })
           )}
         </View>
+        </View>
       </ScrollView>
 
       {/* 4. STICKY BOTTOM UPLOAD BUTTON */}
@@ -341,14 +468,88 @@ export default function CategoryDetailScreen() {
           </LinearGradient>
         </TouchableOpacity>
       </View>
+        </Animated.View>
+
+        {/* Exact Card Cover Layer (visible at progress=0 so shrink merges pixel-cleanly into card) */}
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.cardCoverLayer, { opacity: cardCoverOpacity }]}
+        >
+          <Image
+            source={heroSource}
+            fadeDuration={0}
+            resizeMode="cover"
+            style={styles.heroBannerImage}
+          />
+          <LinearGradient
+            colors={[
+              'rgba(6, 12, 26, 0.96)',
+              'rgba(6, 12, 26, 0.74)',
+              'rgba(6, 12, 26, 0.14)',
+            ]}
+            locations={[0, 0.48, 1]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={StyleSheet.absoluteFill}
+          />
+          <View style={styles.cardCoverTextWrap}>
+            <Text style={styles.cardCoverTitle} numberOfLines={2}>
+              {categoryTitle}
+            </Text>
+          </View>
+        </Animated.View>
+      </Animated.View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  transparentHost: {
     flex: 1,
+    backgroundColor: 'transparent',
+  },
+  scrimBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#02060E',
+  },
+  flyingWindow: {
+    position: 'absolute',
     backgroundColor: '#050B16',
+    overflow: 'hidden',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.5,
+    shadowRadius: 22,
+    elevation: 20,
+  },
+  fixedPageCanvas: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    backgroundColor: '#050B16',
+  },
+  cardCoverLayer: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    padding: 12,
+  },
+  cardCoverTextWrap: {
+    justifyContent: 'center',
+    maxWidth: '68%',
+  },
+  cardCoverTitle: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '700',
+    lineHeight: 18,
   },
   scrollContent: {
     flexGrow: 1,
@@ -358,6 +559,17 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 18,
     paddingBottom: 18,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  heroBannerImage: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    width: '100%',
+    height: '100%',
   },
   heroNavRow: {
     flexDirection: 'row',
