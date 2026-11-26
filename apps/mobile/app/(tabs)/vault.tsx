@@ -84,47 +84,6 @@ function CircularQuotaRing({ percent }: { percent: number }) {
   );
 }
 
-/**
- * Layered Metallic 3D-Styled Vault Safe Emblem for Hero Card
- */
-function VaultSafeGraphic() {
-  return (
-    <View style={safeStyles.wrapper}>
-      <View style={safeStyles.ambientGlow} />
-      <LinearGradient
-        colors={['#254A7D', '#102749', '#081326']}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={safeStyles.outerBody}
-      >
-        {/* Left door hinge bolts */}
-        <View style={safeStyles.hingeTop} />
-        <View style={safeStyles.hingeBottom} />
-
-        {/* Recessed door bevel */}
-        <LinearGradient
-          colors={['#0B1B36', '#142E57', '#081428']}
-          start={{ x: 0.1, y: 0 }}
-          end={{ x: 0.9, y: 1 }}
-          style={safeStyles.innerDoor}
-        >
-          {/* Glowing circular vault dial */}
-          <LinearGradient
-            colors={['#38BDF8', '#0284C7', '#0C2447']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={safeStyles.dialRing}
-          >
-            <View style={safeStyles.dialCore}>
-              <MaterialCommunityIcons name="lock" size={16} color="#BAE6FD" />
-            </View>
-          </LinearGradient>
-        </LinearGradient>
-      </LinearGradient>
-    </View>
-  );
-}
-
 export default function VaultHomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -277,29 +236,32 @@ export default function VaultHomeScreen() {
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#38BDF8" />
         }
       >
-        {/* 2. HERO WELCOME BANNER CARD */}
-        <LinearGradient
-          colors={['#0C1D3A', '#132D58', '#09162D']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
+        {/* 2. HERO WELCOME BANNER CARD (Full-bleed TopCard artwork) */}
+        <ImageBackground
+          source={require('../../assets/Cards/Welcome_BG.png')}
+          resizeMode="cover"
           style={styles.heroCard}
+          imageStyle={styles.heroCardBgImage}
         >
-          <View style={styles.heroLeft}>
-            <Text style={styles.heroGreeting}>Welcome back,</Text>
-            <Text style={styles.heroName} numberOfLines={1}>
-              {firstNameDisplay} 👋
-            </Text>
-            <Text style={styles.heroSubtitle}>Your digital vault, always with you.</Text>
-          </View>
+          <View style={styles.heroTintOverlay} />
 
-          <View style={styles.heroRight}>
-            <VaultSafeGraphic />
-            <View style={styles.vaultSecurePill}>
-              <Ionicons name="checkmark-circle" size={13} color="#4ADE80" />
-              <Text style={styles.vaultSecureText}>Vault Secure</Text>
+          <View style={styles.heroContentRow}>
+            <View style={styles.heroLeft}>
+              <Text style={styles.heroGreeting}>Welcome back,</Text>
+              <Text style={styles.heroName} numberOfLines={1}>
+                {firstNameDisplay} 👋
+              </Text>
+              <Text style={styles.heroSubtitle}>Your digital vault, always with you.</Text>
+            </View>
+
+            <View style={styles.heroBottomRight}>
+              <View style={styles.vaultSecurePill}>
+                <Ionicons name="checkmark-circle" size={13} color="#4ADE80" />
+                <Text style={styles.vaultSecureText}>Vault Secure</Text>
+              </View>
             </View>
           </View>
-        </LinearGradient>
+        </ImageBackground>
 
         {/* 3. VAULT STORAGE QUOTA CARD WITH CIRCULAR PROGRESS RING */}
         <View style={styles.storageCard}>
@@ -552,87 +514,6 @@ const ringStyles = StyleSheet.create({
   },
 });
 
-const safeStyles = StyleSheet.create({
-  wrapper: {
-    width: 84,
-    height: 82,
-    alignItems: 'center',
-    justifyContent: 'center',
-    position: 'relative',
-  },
-  ambientGlow: {
-    position: 'absolute',
-    width: 92,
-    height: 92,
-    borderRadius: 46,
-    backgroundColor: 'rgba(56, 189, 248, 0.16)',
-  },
-  outerBody: {
-    width: 78,
-    height: 76,
-    borderRadius: 16,
-    padding: 7,
-    borderWidth: 1.5,
-    borderColor: 'rgba(96, 165, 250, 0.45)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#38BDF8',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 6,
-  },
-  hingeTop: {
-    position: 'absolute',
-    left: -2,
-    top: 14,
-    width: 5,
-    height: 12,
-    borderRadius: 2,
-    backgroundColor: '#60A5FA',
-  },
-  hingeBottom: {
-    position: 'absolute',
-    left: -2,
-    bottom: 14,
-    width: 5,
-    height: 12,
-    borderRadius: 2,
-    backgroundColor: '#60A5FA',
-  },
-  innerDoor: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.3)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  dialRing: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    padding: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#38BDF8',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.6,
-    shadowRadius: 8,
-  },
-  dialCore: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: '#0A1931',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(186, 230, 253, 0.4)',
-  },
-});
-
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -706,7 +587,7 @@ const styles = StyleSheet.create({
     borderRadius: 19,
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: '#38BDF8',
+    borderColor: '#909598',
   },
   avatarGradient: {
     flex: 1,
@@ -725,31 +606,53 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 6,
-    paddingBottom: 34,
+    paddingBottom: 112,
   },
   heroCard: {
     borderRadius: 20,
-    padding: 18,
+    minHeight: 156,
+    overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(56, 189, 248, 0.28)',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    borderColor: 'rgba(56, 189, 248, 0.34)',
     marginBottom: 14,
     shadowColor: '#0EA5E9',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.18,
+    shadowOpacity: 0.22,
     shadowRadius: 14,
     elevation: 6,
+    position: 'relative',
+  },
+  heroCardBgImage: {
+    borderRadius: 20,
+  },
+  heroTintOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(4, 10, 22, 0.36)',
+  },
+  heroContentRow: {
+    flex: 1,
+    padding: 18,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    minHeight: 156,
   },
   heroLeft: {
     flex: 1,
     paddingRight: 10,
+    justifyContent: 'center',
   },
   heroGreeting: {
-    color: '#CBD5E1',
+    color: '#E2E8F0',
     fontSize: 13.5,
-    fontWeight: '500',
+    fontWeight: '600',
+    textShadowColor: 'rgba(0, 0, 0, 0.8)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
   },
   heroName: {
     color: '#FFFFFF',
@@ -757,15 +660,21 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginTop: 3,
     letterSpacing: 0.3,
+    textShadowColor: 'rgba(0, 0, 0, 0.85)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 8,
   },
   heroSubtitle: {
-    color: '#94A3B8',
+    color: '#CBD5E1',
     fontSize: 12,
     marginTop: 8,
+    textShadowColor: 'rgba(0, 0, 0, 0.8)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 6,
   },
-  heroRight: {
-    alignItems: 'center',
-    gap: 6,
+  heroBottomRight: {
+    alignItems: 'flex-end',
+    justifyContent: 'flex-end',
   },
   vaultSecurePill: {
     flexDirection: 'row',

@@ -772,7 +772,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 18,
-    paddingBottom: 42,
+    paddingBottom: 112,
   },
   dropzoneBox: {
     position: 'relative',
