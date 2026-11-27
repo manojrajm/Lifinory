@@ -94,3 +94,73 @@ export const categoryZoomOptions: ScreenTransitionConfig = {
     return zoomStyles;
   },
 };
+
+export const uploadSheetOptions: ScreenTransitionConfig = {
+  snapPoints: [0.56, 1.0],
+  initialSnapIndex: 0,
+  gestureEnabled: true,
+  gestureDirection: 'vertical',
+  sheetScrollGestureBehavior: 'expand-and-collapse',
+  sheetSnapBehavior: 'continuous',
+  backdropBehavior: 'dismiss',
+  transitionSpec: {
+    open: { stiffness: 210, damping: 28, mass: 1.15 },
+    expand: { stiffness: 220, damping: 28, mass: 1.1 },
+    collapse: { stiffness: 240, damping: 30, mass: 1.0 },
+    close: { stiffness: 260, damping: 30, mass: 1.0 },
+  },
+  screenStyleInterpolator: ({ progress, focused, layouts: { screen } }) => {
+    'worklet';
+    if (!focused) {
+      const bgScale = interpolate(
+        progress,
+        [1, 1.56, 2],
+        [1, 0.97, 0.94],
+        Extrapolation.CLAMP
+      );
+      return {
+        content: {
+          style: {
+            transform: [{ scale: bgScale }],
+          },
+        },
+      };
+    }
+
+    const translateY = interpolate(
+      progress,
+      [0, 1],
+      [screen.height, 0],
+      Extrapolation.CLAMP
+    );
+    const radius = interpolate(
+      progress,
+      [0.56, 0.95, 1],
+      [28, 12, 0],
+      Extrapolation.CLAMP
+    );
+    const backdropOpacity = interpolate(
+      progress,
+      [0, 0.56, 1],
+      [0, 0.58, 0.78],
+      Extrapolation.CLAMP
+    );
+
+    return {
+      backdrop: {
+        style: {
+          backgroundColor: '#02060E',
+          opacity: backdropOpacity,
+        },
+      },
+      content: {
+        style: {
+          transform: [{ translateY }],
+          borderTopLeftRadius: radius,
+          borderTopRightRadius: radius,
+          overflow: 'hidden',
+        },
+      },
+    };
+  },
+};

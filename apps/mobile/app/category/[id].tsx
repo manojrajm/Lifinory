@@ -311,7 +311,7 @@ export default function CategoryDetailScreen() {
           style={styles.uploadCtaWrapper}
           onPress={() =>
             router.push({
-              pathname: '/(tabs)/upload',
+              pathname: '/upload-sheet',
               params: { categoryId: id },
             })
           }

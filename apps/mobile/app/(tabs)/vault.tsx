@@ -399,7 +399,7 @@ export default function VaultHomeScreen() {
         ) : filteredDocuments.length === 0 ? (
           <TouchableOpacity
             style={styles.emptyCard}
-            onPress={() => router.push('/(tabs)/upload')}
+            onPress={() => router.push('/upload-sheet')}
             activeOpacity={0.85}
           >
             <Ionicons name="cloud-upload-outline" size={30} color="#38BDF8" />

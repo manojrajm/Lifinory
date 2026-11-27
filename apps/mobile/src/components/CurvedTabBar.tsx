@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { useAuth } from '../context/AuthContext';
 
 type TabBarFn = NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>;
@@ -72,6 +73,7 @@ export function CurvedTabBar({
   emitter,
   navigateToTab,
 }: CurvedTabBarProps) {
+  const router = useRouter();
   const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const { urgentReminderCount } = useAuth();
@@ -113,6 +115,10 @@ export function CurvedTabBar({
             const isCenterUpload = route.name === 'upload';
 
             const onPress = () => {
+              if (isCenterUpload) {
+                router.push('/upload-sheet');
+                return;
+              }
               const event = emitter.emit({
                 type: 'tabPress',
                 target: route.key,

@@ -14,6 +14,7 @@ import {
   categoryZoomOptions,
   fadeScreenOptions,
   slideFromRightOptions,
+  uploadSheetOptions,
 } from '../src/constants/transitionState';
 
 const LifnoryNavTheme = {
@@ -63,6 +64,7 @@ export default function RootLayout() {
               <BlankStack.Screen name="login" options={fadeScreenOptions} />
               <BlankStack.Screen name="forgot-password" options={slideFromRightOptions} />
               <BlankStack.Screen name="(tabs)" options={fadeScreenOptions} />
+              <BlankStack.Screen name="upload-sheet" options={uploadSheetOptions} />
               <BlankStack.Screen name="category/[id]" options={categoryZoomOptions} />
               <BlankStack.Screen
                 name="document/[id]"
