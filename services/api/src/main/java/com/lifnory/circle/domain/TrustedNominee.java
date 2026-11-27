@@ -30,8 +30,11 @@ public class TrustedNominee {
     @Column(name = "nominee_user_id")
     private UUID nomineeUserId;
 
-    @Column(name = "nominee_email", nullable = false, length = 320)
+    @Column(name = "nominee_email", length = 320)
     private String nomineeEmail;
+
+    @Column(name = "nominee_phone_e164", length = 20)
+    private String nomineePhoneE164;
 
     @Column(name = "nominee_name", nullable = false, length = 160)
     private String nomineeName;

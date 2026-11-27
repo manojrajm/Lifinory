@@ -8,6 +8,8 @@ public record NomineeSummaryDto(
         UUID id,
         String nomineeName,
         String nomineeEmail,
+        String nomineePhoneE164,
+        boolean linkedAccount,
         String relationship,
         int delayHours,
         String status,

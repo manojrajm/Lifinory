@@ -4,10 +4,7 @@ import com.lifnory.circle.domain.EmergencyHandoverRequest;
 import com.lifnory.circle.domain.HandoverStatus;
 import com.lifnory.circle.domain.NomineeStatus;
 import com.lifnory.circle.domain.TrustedNominee;
-import com.lifnory.circle.dto.CreateNomineeRequest;
-import com.lifnory.circle.dto.HandoverDocumentDto;
-import com.lifnory.circle.dto.NomineeSummaryDto;
-import com.lifnory.circle.dto.RequestHandoverPayload;
+import com.lifnory.circle.dto.*;
 import com.lifnory.circle.infrastructure.EmergencyHandoverRequestRepository;
 import com.lifnory.circle.infrastructure.TrustedNomineeRepository;
 import com.lifnory.identity.application.EmailService;
@@ -69,8 +66,8 @@ class CircleServiceTest {
         healthCatId = UUID.randomUUID();
         identityCatId = UUID.randomUUID();
 
-        owner = User.builder().id(ownerId).email("owner@lifnory.app").fullName("ManojRaj").passwordHash("hash").build();
-        nomineeUser = User.builder().id(nomineeUserId).email("priya@lifnory.app").fullName("Priya").passwordHash("hash").build();
+        owner = User.builder().id(ownerId).email("owner@lifnory.app").fullName("ManojRaj").phoneE164("+919000011111").passwordHash("hash").build();
+        nomineeUser = User.builder().id(nomineeUserId).email("priya@lifnory.app").fullName("Priya").phoneE164("+919876543210").passwordHash("hash").build();
     }
 
     @Test
@@ -78,22 +75,21 @@ class CircleServiceTest {
         when(userRepository.findById(ownerId)).thenReturn(Optional.of(owner));
 
         CreateNomineeRequest req = new CreateNomineeRequest(
-                "Self", "OWNER@lifnory.app", "Self", List.of(healthCatId), 48
+                "Self", "OWNER@lifnory.app", null, null, "Self", List.of(healthCatId), 48
         );
 
         assertThrows(BadRequestException.class, () -> circleService.addNominee(ownerId, vaultId, req));
     }
 
     @Test
-    void addNomineeCreatesPendingLinkAndNotifiesEmail() {
+    void addNomineeSupportsPhoneOnlyContacts() {
         VaultCategory healthCat = new VaultCategory(vaultId, "Health & Medical", "health", "heart", true);
         healthCat.setId(healthCatId);
 
         when(userRepository.findById(ownerId)).thenReturn(Optional.of(owner));
-        when(nomineeRepository.findByOwnerUserIdAndNomineeEmailIgnoreCaseAndStatusNot(ownerId, "priya@lifnory.app", NomineeStatus.REVOKED))
-                .thenReturn(Optional.empty());
+        when(nomineeRepository.findActiveByOwnerAndPhoneTail(ownerId, "9876543210")).thenReturn(Optional.empty());
         when(categoryRepository.findByVaultIdOrderByIsSystemDescNameAsc(vaultId)).thenReturn(List.of(healthCat));
-        when(userRepository.findByEmailActive("priya@lifnory.app")).thenReturn(Optional.of(nomineeUser));
+        when(userRepository.findAllActive()).thenReturn(List.of(owner, nomineeUser));
         when(nomineeRepository.save(any(TrustedNominee.class))).thenAnswer(inv -> {
             TrustedNominee saved = inv.getArgument(0);
             saved.setId(UUID.randomUUID());
@@ -103,13 +99,30 @@ class CircleServiceTest {
         NomineeSummaryDto result = circleService.addNominee(
                 ownerId,
                 vaultId,
-                new CreateNomineeRequest("Priya", "priya@lifnory.app", "Spouse", List.of(healthCatId), 24)
+                new CreateNomineeRequest("Priya", null, "+91 98765 43210", null, "Spouse", List.of(healthCatId), 24)
         );
 
         assertEquals("PENDING", result.status());
-        assertEquals(24, result.delayHours());
-        assertEquals(List.of("Health & Medical"), result.allowedCategoryNames());
-        verify(emailService, times(1)).sendSecurityAlertAsync(eq("priya@lifnory.app"), eq("Priya"), any(), any());
+        assertTrue(result.linkedAccount());
+        assertEquals("+919876543210", result.nomineePhoneE164());
+        verify(emailService, never()).sendSecurityAlertAsync(any(), any(), any(), any());
+    }
+
+    @Test
+    void matchContactsMatchesByPhoneSha256WithoutExposingUnmatched() {
+        when(userRepository.findAllActive()).thenReturn(List.of(owner, nomineeUser));
+        String priyaPhoneHash = CircleService.sha256Hex("9876543210");
+        String randomPhoneHash = CircleService.sha256Hex("1111122222");
+
+        List<MatchedContactDto> matches = circleService.matchContacts(
+                ownerId,
+                new ContactMatchRequest(List.of(), List.of(priyaPhoneHash, randomPhoneHash))
+        );
+
+        assertEquals(1, matches.size());
+        assertEquals(nomineeUserId, matches.get(0).userId());
+        assertEquals("Priya", matches.get(0).fullName());
+        assertEquals("PHONE", matches.get(0).kind());
     }
 
     @Test

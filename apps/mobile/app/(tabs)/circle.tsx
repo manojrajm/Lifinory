@@ -7,6 +7,7 @@ import {
   Platform,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -27,6 +28,10 @@ import {
   VaultCategory,
 } from '../../src/services/api';
 import { ShareSecurityModal } from '../../src/components/ShareSecurityModal';
+import {
+  ContactPickerModal,
+  SelectedPhoneContact,
+} from '../../src/components/ContactPickerModal';
 
 type CircleTab = 'NOMINEES' | 'NOMINATIONS';
 
@@ -71,6 +76,10 @@ export default function TrustedCircleScreen() {
   const [editingNominee, setEditingNominee] = useState<TrustedNomineeItem | null>(null);
   const [nomineeName, setNomineeName] = useState('');
   const [nomineeEmail, setNomineeEmail] = useState('');
+  const [nomineePhone, setNomineePhone] = useState('');
+  const [matchedUserId, setMatchedUserId] = useState<string | null>(null);
+  const [matchedHint, setMatchedHint] = useState<string | null>(null);
+  const [contactPickerOpen, setContactPickerOpen] = useState(false);
   const [relationship, setRelationship] = useState('Spouse');
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const [delayHours, setDelayHours] = useState<number>(48);
@@ -175,6 +184,9 @@ export default function TrustedCircleScreen() {
     setEditingNominee(null);
     setNomineeName('');
     setNomineeEmail('');
+    setNomineePhone('');
+    setMatchedUserId(null);
+    setMatchedHint(null);
     setRelationship('Spouse');
     setDelayHours(48);
     if (categories.length > 0) {
@@ -191,11 +203,40 @@ export default function TrustedCircleScreen() {
   const openEditNomineeModal = (item: TrustedNomineeItem) => {
     setEditingNominee(item);
     setNomineeName(item.nomineeName);
-    setNomineeEmail(item.nomineeEmail);
+    setNomineeEmail(item.nomineeEmail || '');
+    setNomineePhone(item.nomineePhoneE164 || '');
+    setMatchedUserId(null);
+    setMatchedHint(null);
     setRelationship(item.relationship);
     setDelayHours(item.delayHours);
     setSelectedCategoryIds(item.allowedCategoryIds);
     setNomineeModalOpen(true);
+  };
+
+  const handleContactPicked = (contact: SelectedPhoneContact) => {
+    setContactPickerOpen(false);
+    setNomineeName(contact.name);
+    setNomineeEmail(contact.email || '');
+    setNomineePhone(contact.phoneE164 || '');
+    setMatchedUserId(contact.matchedUserId || null);
+    setMatchedHint(
+      contact.matchedUserId
+        ? `Linked LiFNORY Account (${contact.matchedAccountName || contact.name}${contact.maskedIdentifier ? ` • ${contact.maskedIdentifier}` : ''})`
+        : null
+    );
+  };
+
+  const handleShareNomineeInvite = async (item: {
+    nomineeName: string;
+    nomineeEmail?: string | null;
+    nomineePhoneE164?: string | null;
+    delayHours: number;
+  }) => {
+    const contactTarget = item.nomineePhoneE164 || item.nomineeEmail || 'your phone/email';
+    const message = `Hi ${item.nomineeName}, I added you as my Trusted Circle emergency nominee on LiFNORY (${item.delayHours}h safety delay). Download or open LiFNORY and register/sign in with ${contactTarget} to accept under Circle -> My Nominations.`;
+    try {
+      await Share.share({ message, title: 'LiFNORY Trusted Circle Invite' });
+    } catch {}
   };
 
   const toggleCategorySelection = (catId: string) => {
@@ -214,17 +255,35 @@ export default function TrustedCircleScreen() {
           allowedCategoryIds: selectedCategoryIds,
           delayHours,
         });
+        setNomineeModalOpen(false);
+        await fetchCircleData();
       } else {
-        await api.addTrustedNominee(token, {
+        const created = await api.addTrustedNominee(token, {
           nomineeName: nomineeName.trim(),
-          nomineeEmail: nomineeEmail.trim(),
+          nomineeEmail: nomineeEmail.trim() || undefined,
+          nomineePhoneE164: nomineePhone.trim() || undefined,
+          nomineeUserId: matchedUserId || undefined,
           relationship,
           allowedCategoryIds: selectedCategoryIds,
           delayHours,
         });
+        setNomineeModalOpen(false);
+        await fetchCircleData();
+
+        if (!created.linkedAccount) {
+          Alert.alert(
+            'Trusted Nominee Added',
+            `${created.nomineeName} does not have a linked LiFNORY account yet. Send them an invite via WhatsApp or SMS so they can register and accept.`,
+            [
+              { text: 'Later', style: 'cancel' },
+              {
+                text: 'Send Invite',
+                onPress: () => handleShareNomineeInvite(created),
+              },
+            ]
+          );
+        }
       }
-      setNomineeModalOpen(false);
-      await fetchCircleData();
     } catch (err: any) {
       Alert.alert('Nominee Error', err?.message || 'Could not save trusted nominee.');
     } finally {
@@ -238,8 +297,13 @@ export default function TrustedCircleScreen() {
         Alert.alert('Name Required', 'Enter your nominee’s full name.');
         return;
       }
-      if (!nomineeEmail.trim() || !nomineeEmail.includes('@')) {
-        Alert.alert('Valid Email Required', 'Enter your nominee’s registered email.');
+      const hasEmail = Boolean(nomineeEmail.trim() && nomineeEmail.includes('@'));
+      const hasPhone = Boolean(nomineePhone.trim() && nomineePhone.replace(/[^0-9]/g, '').length >= 10);
+      if (!hasEmail && !hasPhone && !matchedUserId) {
+        Alert.alert(
+          'Contact Info Required',
+          'Pick a contact from your phonebook or enter a valid email address / 10-digit phone number.'
+        );
         return;
       }
     }
@@ -603,7 +667,7 @@ export default function TrustedCircleScreen() {
                     <View style={{ flex: 1 }}>
                       <Text style={styles.nomineeName}>{item.nomineeName}</Text>
                       <Text style={styles.nomineeMeta}>
-                        {item.relationship} • {item.nomineeEmail}
+                        {item.relationship} • {item.nomineeEmail || item.nomineePhoneE164 || 'Linked Contact'}
                       </Text>
                     </View>
                     <View
@@ -647,6 +711,19 @@ export default function TrustedCircleScreen() {
                       <Ionicons name="options-outline" size={15} color="#38BDF8" />
                       <Text style={styles.linkActionText}>Edit Scope</Text>
                     </TouchableOpacity>
+
+                    {!verified && (
+                      <TouchableOpacity
+                        onPress={() => handleShareNomineeInvite(item)}
+                        style={styles.linkAction}
+                        disabled={isBusy}
+                      >
+                        <Ionicons name="share-social-outline" size={15} color="#4ADE80" />
+                        <Text style={[styles.linkActionText, { color: '#4ADE80' }]}>
+                          Share Invite
+                        </Text>
+                      </TouchableOpacity>
+                    )}
 
                     <TouchableOpacity
                       onPress={() => handleRevokeNominee(item)}
@@ -807,6 +884,30 @@ export default function TrustedCircleScreen() {
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {!editingNominee && (
                 <>
+                  <TouchableOpacity
+                    style={styles.pickContactBanner}
+                    onPress={() => setContactPickerOpen(true)}
+                    activeOpacity={0.84}
+                  >
+                    <View style={styles.pickContactIcon}>
+                      <Ionicons name="person-circle-outline" size={24} color="#38BDF8" />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.pickContactTitle}>Pick from Phone Contacts</Text>
+                      <Text style={styles.pickContactSub}>
+                        Auto-detects contacts already on LiFNORY
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color="#38BDF8" />
+                  </TouchableOpacity>
+
+                  {matchedHint ? (
+                    <View style={styles.linkedMatchBanner}>
+                      <Ionicons name="checkmark-circle" size={16} color="#4ADE80" />
+                      <Text style={styles.linkedMatchText}>{matchedHint}</Text>
+                    </View>
+                  ) : null}
+
                   <Text style={styles.fieldLabel}>FULL NAME *</Text>
                   <TextInput
                     style={styles.fieldInput}
@@ -816,15 +917,33 @@ export default function TrustedCircleScreen() {
                     placeholderTextColor="#475569"
                   />
 
-                  <Text style={styles.fieldLabel}>REGISTERED EMAIL *</Text>
+                  <Text style={styles.fieldLabel}>EMAIL ADDRESS (OR PHONE BELOW)</Text>
                   <TextInput
                     style={styles.fieldInput}
                     value={nomineeEmail}
-                    onChangeText={setNomineeEmail}
+                    onChangeText={(val) => {
+                      setNomineeEmail(val);
+                      setMatchedUserId(null);
+                      setMatchedHint(null);
+                    }}
                     placeholder="priya@example.com"
                     placeholderTextColor="#475569"
                     keyboardType="email-address"
                     autoCapitalize="none"
+                  />
+
+                  <Text style={styles.fieldLabel}>PHONE NUMBER (FOR SMS / CONTACT LINKING)</Text>
+                  <TextInput
+                    style={styles.fieldInput}
+                    value={nomineePhone}
+                    onChangeText={(val) => {
+                      setNomineePhone(val);
+                      setMatchedUserId(null);
+                      setMatchedHint(null);
+                    }}
+                    placeholder="+919876543210"
+                    placeholderTextColor="#475569"
+                    keyboardType="phone-pad"
                   />
                 </>
               )}
@@ -1032,6 +1151,13 @@ export default function TrustedCircleScreen() {
           setSecurityGate((prev) => ({ ...prev, visible: false, onSuccess: null }));
           if (fn) await fn();
         }}
+      />
+
+      <ContactPickerModal
+        visible={contactPickerOpen}
+        token={token}
+        onClose={() => setContactPickerOpen(false)}
+        onSelect={handleContactPicked}
       />
     </View>
   );
@@ -1612,5 +1738,53 @@ const styles = StyleSheet.create({
     color: '#38BDF8',
     fontSize: 12.5,
     fontWeight: '700',
+  },
+  pickContactBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: 'rgba(14, 165, 233, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    marginBottom: 14,
+  },
+  pickContactIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: 'rgba(14, 165, 233, 0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickContactTitle: {
+    color: '#F8FAFC',
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  pickContactSub: {
+    color: '#94A3B8',
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  linkedMatchBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(16, 185, 129, 0.35)',
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    marginBottom: 12,
+  },
+  linkedMatchText: {
+    flex: 1,
+    color: '#34D399',
+    fontSize: 12,
+    fontWeight: '600',
   },
 });

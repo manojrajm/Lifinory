@@ -26,4 +26,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      */
     @Query("SELECT count(u) > 0 FROM User u WHERE lower(u.email) = lower(:email) AND u.deletedAt IS NULL")
     boolean existsByEmailActive(@Param("email") String email);
+
+    @Query("SELECT u FROM User u WHERE u.deletedAt IS NULL")
+    java.util.List<User> findAllActive();
 }

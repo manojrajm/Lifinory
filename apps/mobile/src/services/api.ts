@@ -248,7 +248,9 @@ export interface HandoverRequestInfo {
 export interface TrustedNomineeItem {
   id: string;
   nomineeName: string;
-  nomineeEmail: string;
+  nomineeEmail?: string | null;
+  nomineePhoneE164?: string | null;
+  linkedAccount?: boolean;
   relationship: string;
   delayHours: number;
   status: 'PENDING' | 'VERIFIED' | 'REVOKED';
@@ -257,6 +259,15 @@ export interface TrustedNomineeItem {
   allowedCategoryNames: string[];
   latestHandover?: HandoverRequestInfo | null;
   createdAt: string;
+}
+
+export interface MatchedContactItem {
+  hash: string;
+  kind: 'EMAIL' | 'PHONE';
+  userId: string;
+  fullName: string;
+  maskedEmail?: string | null;
+  maskedPhone?: string | null;
 }
 
 export interface NominationItem {
@@ -281,7 +292,9 @@ export interface CircleOverviewResponse {
 
 export interface CreateNomineePayload {
   nomineeName: string;
-  nomineeEmail: string;
+  nomineeEmail?: string;
+  nomineePhoneE164?: string;
+  nomineeUserId?: string;
   relationship: string;
   allowedCategoryIds: string[];
   delayHours: number;
@@ -790,6 +803,18 @@ export const api = {
     return jsonRequest<CircleOverviewResponse>('/circle/overview', {
       method: 'GET',
       token,
+    });
+  },
+
+  async matchCircleContacts(
+    token: string,
+    emailHashes: string[],
+    phoneHashes: string[]
+  ): Promise<MatchedContactItem[]> {
+    return jsonRequest<MatchedContactItem[]>('/circle/contacts/match', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ emailHashes, phoneHashes }),
     });
   },
 

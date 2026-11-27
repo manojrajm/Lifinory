@@ -24,13 +24,35 @@ public interface TrustedNomineeRepository extends JpaRepository<TrustedNominee, 
             NomineeStatus excludedStatus
     );
 
-    @Query("""
-        SELECT n FROM TrustedNominee n
-        WHERE n.status <> com.lifnory.circle.domain.NomineeStatus.REVOKED
-          AND (n.nomineeUserId = :userId OR lower(n.nomineeEmail) = lower(:email))
-        ORDER BY n.createdAt DESC
-    """)
-    List<TrustedNominee> findNominationsForUser(@Param("userId") UUID userId, @Param("email") String email);
+    @Query(value = """
+        SELECT * FROM trusted_nominees n
+        WHERE n.owner_user_id = :ownerUserId
+          AND n.status <> 'REVOKED'
+          AND n.nominee_phone_e164 IS NOT NULL
+          AND right(regexp_replace(n.nominee_phone_e164, '[^0-9]', '', 'g'), 10) = :phoneTail
+        LIMIT 1
+    """, nativeQuery = true)
+    Optional<TrustedNominee> findActiveByOwnerAndPhoneTail(
+            @Param("ownerUserId") UUID ownerUserId,
+            @Param("phoneTail") String phoneTail
+    );
+
+    @Query(value = """
+        SELECT * FROM trusted_nominees n
+        WHERE n.status <> 'REVOKED'
+          AND (
+            n.nominee_user_id = :userId
+            OR (n.nominee_email IS NOT NULL AND lower(n.nominee_email) = lower(:email))
+            OR (:phoneTail IS NOT NULL AND n.nominee_phone_e164 IS NOT NULL
+                AND right(regexp_replace(n.nominee_phone_e164, '[^0-9]', '', 'g'), 10) = :phoneTail)
+          )
+        ORDER BY n.created_at DESC
+    """, nativeQuery = true)
+    List<TrustedNominee> findNominationsForUser(
+            @Param("userId") UUID userId,
+            @Param("email") String email,
+            @Param("phoneTail") String phoneTail
+    );
 
     Optional<TrustedNominee> findByInviteToken(String inviteToken);
 }

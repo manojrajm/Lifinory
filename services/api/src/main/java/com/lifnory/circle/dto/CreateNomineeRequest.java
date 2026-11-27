@@ -10,10 +10,14 @@ public record CreateNomineeRequest(
         @Size(max = 160)
         String nomineeName,
 
-        @NotBlank(message = "Nominee email is required")
         @Email(message = "Invalid email format")
         @Size(max = 320)
         String nomineeEmail,
+
+        @Size(max = 20)
+        String nomineePhoneE164,
+
+        UUID nomineeUserId,
 
         @NotBlank(message = "Relationship is required")
         @Size(max = 60)

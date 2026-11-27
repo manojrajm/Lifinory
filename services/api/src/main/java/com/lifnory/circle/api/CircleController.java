@@ -49,6 +49,14 @@ public class CircleController {
         return ResponseEntity.ok(circleService.getOverview(principal.userId()));
     }
 
+    @PostMapping("/contacts/match")
+    public ResponseEntity<List<MatchedContactDto>> matchContacts(
+            @AuthenticationPrincipal UserPrincipal principal,
+            @RequestBody ContactMatchRequest request
+    ) {
+        return ResponseEntity.ok(circleService.matchContacts(principal.userId(), request));
+    }
+
     @PostMapping("/nominees")
     public ResponseEntity<NomineeSummaryDto> addNominee(
             @AuthenticationPrincipal UserPrincipal principal,

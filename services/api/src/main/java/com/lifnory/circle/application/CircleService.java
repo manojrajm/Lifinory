@@ -26,6 +26,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -45,6 +48,54 @@ public class CircleService {
     private final DocumentVersionRepository documentVersionRepository;
     private final ObjectStorage objectStorage;
     private final EmailService emailService;
+
+    @Transactional(readOnly = true)
+    public List<MatchedContactDto> matchContacts(UUID currentUserId, ContactMatchRequest request) {
+        Set<String> emailHashes = normalizeHashSet(request != null ? request.emailHashes() : null);
+        Set<String> phoneHashes = normalizeHashSet(request != null ? request.phoneHashes() : null);
+
+        if (emailHashes.isEmpty() && phoneHashes.isEmpty()) {
+            return List.of();
+        }
+
+        List<User> activeUsers = userRepository.findAllActive();
+        List<MatchedContactDto> matches = new ArrayList<>();
+
+        for (User u : activeUsers) {
+            if (currentUserId.equals(u.getId())) continue;
+
+            if (u.getEmail() != null && !emailHashes.isEmpty()) {
+                String eHash = sha256Hex(u.getEmail().trim().toLowerCase());
+                if (emailHashes.contains(eHash)) {
+                    matches.add(new MatchedContactDto(
+                            eHash,
+                            "EMAIL",
+                            u.getId(),
+                            u.getFullName(),
+                            maskEmail(u.getEmail()),
+                            maskPhone(u.getPhoneE164())
+                    ));
+                }
+            }
+
+            String tail = extractPhoneTail(u.getPhoneE164());
+            if (tail != null && !phoneHashes.isEmpty()) {
+                String pHash = sha256Hex(tail);
+                if (phoneHashes.contains(pHash)) {
+                    matches.add(new MatchedContactDto(
+                            pHash,
+                            "PHONE",
+                            u.getId(),
+                            u.getFullName(),
+                            maskEmail(u.getEmail()),
+                            maskPhone(u.getPhoneE164())
+                    ));
+                }
+            }
+        }
+
+        return matches;
+    }
 
     @Transactional
     public CircleOverviewResponse getOverview(UUID currentUserId) {
@@ -70,19 +121,7 @@ public class CircleService {
                     HandoverRequestDto latestDto = latest != null
                             ? mapHandoverDto(latest, n, currentUser.getFullName(), catNames)
                             : null;
-                    return new NomineeSummaryDto(
-                            n.getId(),
-                            n.getNomineeName(),
-                            n.getNomineeEmail(),
-                            n.getRelationship(),
-                            n.getDelayHours(),
-                            n.getStatus().name(),
-                            n.getInviteToken(),
-                            catIds,
-                            catNames,
-                            latestDto,
-                            n.getCreatedAt()
-                    );
+                    return mapNomineeSummary(n, catIds, catNames, latestDto);
                 })
                 .toList();
 
@@ -105,8 +144,9 @@ public class CircleService {
                 .filter(Objects::nonNull)
                 .toList();
 
+        String phoneTail = extractPhoneTail(currentUser.getPhoneE164());
         List<TrustedNominee> rawNominations = nomineeRepository
-                .findNominationsForUser(currentUserId, currentUser.getEmail());
+                .findNominationsForUser(currentUserId, currentUser.getEmail(), phoneTail);
 
         List<NominationItemDto> myNominations = rawNominations.stream()
                 .map(n -> {
@@ -157,16 +197,51 @@ public class CircleService {
         User owner = userRepository.findById(ownerUserId)
                 .orElseThrow(() -> new BadRequestException("Owner account not found."));
 
-        String normalizedEmail = request.nomineeEmail().trim().toLowerCase();
-        if (owner.getEmail().equalsIgnoreCase(normalizedEmail)) {
+        User matchedUser = null;
+        if (request.nomineeUserId() != null) {
+            if (ownerUserId.equals(request.nomineeUserId())) {
+                throw new BadRequestException("You cannot nominate your own LiFNORY account.");
+            }
+            matchedUser = userRepository.findById(request.nomineeUserId()).orElse(null);
+        }
+
+        String normalizedEmail = request.nomineeEmail() != null && !request.nomineeEmail().isBlank()
+                ? request.nomineeEmail().trim().toLowerCase()
+                : (matchedUser != null ? matchedUser.getEmail().toLowerCase() : null);
+
+        String normalizedPhone = normalizePhoneForStorage(request.nomineePhoneE164());
+        if (normalizedPhone == null && matchedUser != null) {
+            normalizedPhone = normalizePhoneForStorage(matchedUser.getPhoneE164());
+        }
+
+        if (normalizedEmail == null && normalizedPhone == null) {
+            throw new BadRequestException("Provide either an email address or a phone number.");
+        }
+
+        if (normalizedEmail != null && owner.getEmail().equalsIgnoreCase(normalizedEmail)) {
             throw new BadRequestException("You cannot nominate your own email address.");
         }
 
-        nomineeRepository.findByOwnerUserIdAndNomineeEmailIgnoreCaseAndStatusNot(
-                ownerUserId, normalizedEmail, NomineeStatus.REVOKED
-        ).ifPresent(existing -> {
-            throw new BadRequestException("This email is already in your Trusted Circle.");
-        });
+        String ownerTail = extractPhoneTail(owner.getPhoneE164());
+        String nomineeTail = extractPhoneTail(normalizedPhone);
+        if (ownerTail != null && ownerTail.equals(nomineeTail)) {
+            throw new BadRequestException("You cannot nominate your own phone number.");
+        }
+
+        if (normalizedEmail != null) {
+            nomineeRepository.findByOwnerUserIdAndNomineeEmailIgnoreCaseAndStatusNot(
+                    ownerUserId, normalizedEmail, NomineeStatus.REVOKED
+            ).ifPresent(existing -> {
+                throw new BadRequestException("This email is already in your Trusted Circle.");
+            });
+        }
+
+        if (nomineeTail != null) {
+            nomineeRepository.findActiveByOwnerAndPhoneTail(ownerUserId, nomineeTail)
+                    .ifPresent(existing -> {
+                        throw new BadRequestException("This phone contact is already in your Trusted Circle.");
+                    });
+        }
 
         int delayHours = normalizeDelayHours(request.delayHours());
         Map<UUID, String> catNamesMap = loadCategoryNameMap(ownerVaultId);
@@ -179,15 +254,22 @@ public class CircleService {
             throw new BadRequestException("Select at least one valid category from your vault.");
         }
 
-        UUID matchedNomineeUserId = userRepository.findByEmailActive(normalizedEmail)
-                .map(User::getId)
-                .orElse(null);
+        if (matchedUser == null && normalizedEmail != null) {
+            matchedUser = userRepository.findByEmailActive(normalizedEmail).orElse(null);
+        }
+        if (matchedUser == null && nomineeTail != null) {
+            matchedUser = userRepository.findAllActive().stream()
+                    .filter(u -> nomineeTail.equals(extractPhoneTail(u.getPhoneE164())))
+                    .findFirst()
+                    .orElse(null);
+        }
 
         TrustedNominee entity = new TrustedNominee();
         entity.setOwnerUserId(ownerUserId);
         entity.setOwnerVaultId(ownerVaultId);
-        entity.setNomineeUserId(matchedNomineeUserId);
+        entity.setNomineeUserId(matchedUser != null ? matchedUser.getId() : null);
         entity.setNomineeEmail(normalizedEmail);
+        entity.setNomineePhoneE164(normalizedPhone);
         entity.setNomineeName(request.nomineeName().trim());
         entity.setRelationship(request.relationship().trim());
         entity.setAllowedCategoryIdsCsv(validCatIds.stream().map(UUID::toString).collect(Collectors.joining(",")));
@@ -200,28 +282,18 @@ public class CircleService {
         TrustedNominee saved = nomineeRepository.save(entity);
         List<String> catNames = resolveCategoryNames(validCatIds, catNamesMap);
 
-        emailService.sendSecurityAlertAsync(
-                normalizedEmail,
-                saved.getNomineeName(),
-                "Trusted Circle Nomination",
-                owner.getFullName() + " added you as a Trusted Circle emergency nominee (" + delayHours
-                        + "h challenge delay) for categories: " + String.join(", ", catNames)
-                        + ". Open LiFNORY -> Circle -> My Nominations to accept."
-        );
+        if (normalizedEmail != null) {
+            emailService.sendSecurityAlertAsync(
+                    normalizedEmail,
+                    saved.getNomineeName(),
+                    "Trusted Circle Nomination",
+                    owner.getFullName() + " added you as a Trusted Circle emergency nominee (" + delayHours
+                            + "h challenge delay) for categories: " + String.join(", ", catNames)
+                            + ". Open LiFNORY -> Circle -> My Nominations to accept."
+            );
+        }
 
-        return new NomineeSummaryDto(
-                saved.getId(),
-                saved.getNomineeName(),
-                saved.getNomineeEmail(),
-                saved.getRelationship(),
-                saved.getDelayHours(),
-                saved.getStatus().name(),
-                saved.getInviteToken(),
-                validCatIds,
-                catNames,
-                null,
-                saved.getCreatedAt()
-        );
+        return mapNomineeSummary(saved, validCatIds, catNames, null);
     }
 
     @Transactional
@@ -283,9 +355,7 @@ public class CircleService {
         TrustedNominee nominee = nomineeRepository.findById(nomineeId)
                 .orElseThrow(() -> new BadRequestException("Nomination not found."));
 
-        boolean matchesUser = userId.equals(nominee.getNomineeUserId())
-                || user.getEmail().equalsIgnoreCase(nominee.getNomineeEmail());
-        if (!matchesUser) {
+        if (!matchesNomineeUser(user, nominee)) {
             throw new BadRequestException("You are not authorized to accept this nomination.");
         }
         if (nominee.getStatus() == NomineeStatus.REVOKED) {
@@ -307,9 +377,7 @@ public class CircleService {
         TrustedNominee link = nomineeRepository.findById(payload.nomineeLinkId())
                 .orElseThrow(() -> new BadRequestException("Nomination link not found."));
 
-        boolean matchesRequester = requesterUserId.equals(link.getNomineeUserId())
-                || requester.getEmail().equalsIgnoreCase(link.getNomineeEmail());
-        if (!matchesRequester) {
+        if (!matchesNomineeUser(requester, link)) {
             throw new BadRequestException("You are not the designated nominee for this vault.");
         }
         if (link.getStatus() != NomineeStatus.VERIFIED) {
@@ -374,14 +442,16 @@ public class CircleService {
         req.setResolvedByUserId(ownerUserId);
         handoverRepository.save(req);
 
-        nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link ->
+        nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
+            if (link.getNomineeEmail() != null) {
                 emailService.sendSecurityAlertAsync(
                         link.getNomineeEmail(),
                         link.getNomineeName(),
                         "Emergency Handover Rejected",
                         "The vault owner rejected or locked the emergency access request. No documents were released."
-                )
-        );
+                );
+            }
+        });
     }
 
     @Transactional
@@ -400,14 +470,16 @@ public class CircleService {
         req.setResolvedByUserId(ownerUserId);
         handoverRepository.save(req);
 
-        nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link ->
+        nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
+            if (link.getNomineeEmail() != null) {
                 emailService.sendSecurityAlertAsync(
                         link.getNomineeEmail(),
                         link.getNomineeName(),
                         "Emergency Vault Access Granted",
                         "The vault owner approved your emergency handover request. Scoped read-only documents are now available under Circle -> My Nominations."
-                )
-        );
+                );
+            }
+        });
     }
 
     @Transactional
@@ -478,14 +550,16 @@ public class CircleService {
             req.setResolvedAt(now);
             handoverRepository.save(req);
 
-            nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link ->
+            nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
+                if (link.getNomineeEmail() != null) {
                     emailService.sendSecurityAlertAsync(
                             link.getNomineeEmail(),
                             link.getNomineeName(),
                             "Emergency Handover Released",
                             "The waiting period ended without owner rejection. Scoped read-only vault documents are now unlocked under Trusted Circle."
-                    )
-            );
+                    );
+                }
+            });
             log.info("Auto-released emergency handover {} after challenge delay elapsed", req.getId());
         }
         return dueRequests.size();
@@ -501,9 +575,7 @@ public class CircleService {
         TrustedNominee nominee = nomineeRepository.findById(req.getNomineeLinkId())
                 .orElseThrow(() -> new BadRequestException("Nominee link not found."));
 
-        boolean isDesignatedNominee = requesterUserId.equals(nominee.getNomineeUserId())
-                || requester.getEmail().equalsIgnoreCase(nominee.getNomineeEmail());
-        if (!isDesignatedNominee || nominee.getStatus() != NomineeStatus.VERIFIED) {
+        if (!matchesNomineeUser(requester, nominee) || nominee.getStatus() != NomineeStatus.VERIFIED) {
             throw new BadRequestException("Not authorized to access this emergency handover.");
         }
         if (req.getStatus() != HandoverStatus.APPROVED) {
@@ -511,6 +583,39 @@ public class CircleService {
         }
 
         return new AuthorizedHandoverContext(req, nominee);
+    }
+
+    private boolean matchesNomineeUser(User user, TrustedNominee nominee) {
+        if (user.getId().equals(nominee.getNomineeUserId())) return true;
+        if (nominee.getNomineeEmail() != null && user.getEmail().equalsIgnoreCase(nominee.getNomineeEmail())) {
+            return true;
+        }
+        String userTail = extractPhoneTail(user.getPhoneE164());
+        String nomineeTail = extractPhoneTail(nominee.getNomineePhoneE164());
+        return userTail != null && userTail.equals(nomineeTail);
+    }
+
+    private NomineeSummaryDto mapNomineeSummary(
+            TrustedNominee n,
+            List<UUID> catIds,
+            List<String> catNames,
+            HandoverRequestDto latestDto
+    ) {
+        return new NomineeSummaryDto(
+                n.getId(),
+                n.getNomineeName(),
+                n.getNomineeEmail(),
+                n.getNomineePhoneE164(),
+                n.getNomineeUserId() != null,
+                n.getRelationship(),
+                n.getDelayHours(),
+                n.getStatus().name(),
+                n.getInviteToken(),
+                catIds,
+                catNames,
+                latestDto,
+                n.getCreatedAt()
+        );
     }
 
     private Map<UUID, String> loadCategoryNameMap(UUID vaultId) {
@@ -541,7 +646,7 @@ public class CircleService {
                 req.getId(),
                 req.getNomineeLinkId(),
                 link.getNomineeName(),
-                link.getNomineeEmail(),
+                link.getNomineeEmail() != null ? link.getNomineeEmail() : link.getNomineePhoneE164(),
                 ownerName,
                 req.getReason(),
                 req.getStatus().name(),
@@ -550,6 +655,60 @@ public class CircleService {
                 req.getResolvedAt(),
                 categoryNames
         );
+    }
+
+    private static Set<String> normalizeHashSet(List<String> hashes) {
+        if (hashes == null || hashes.isEmpty()) return Set.of();
+        return hashes.stream()
+                .filter(Objects::nonNull)
+                .map(h -> h.trim().toLowerCase())
+                .filter(h -> h.length() == 64)
+                .limit(500)
+                .collect(Collectors.toSet());
+    }
+
+    static String extractPhoneTail(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String digits = raw.replaceAll("[^0-9]", "");
+        if (digits.length() < 10) return null;
+        return digits.substring(digits.length() - 10);
+    }
+
+    private static String normalizePhoneForStorage(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String cleaned = raw.trim().replaceAll("[\\s\\-()]", "");
+        if (cleaned.length() > 20) {
+            cleaned = cleaned.substring(0, 20);
+        }
+        return cleaned.replaceAll("[^0-9+]", "").isEmpty() ? null : cleaned;
+    }
+
+    static String sha256Hex(String input) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] encoded = digest.digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(encoded.length * 2);
+            for (byte b : encoded) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 not available", e);
+        }
+    }
+
+    private static String maskEmail(String email) {
+        if (email == null || !email.contains("@")) return null;
+        String[] parts = email.split("@", 2);
+        String local = parts[0];
+        if (local.length() <= 2) return local.charAt(0) + "***@" + parts[1];
+        return local.charAt(0) + "***" + local.charAt(local.length() - 1) + "@" + parts[1];
+    }
+
+    private static String maskPhone(String phone) {
+        String tail = extractPhoneTail(phone);
+        if (tail == null) return null;
+        return "******" + tail.substring(6);
     }
 
     private record AuthorizedHandoverContext(EmergencyHandoverRequest request, TrustedNominee nominee) {}

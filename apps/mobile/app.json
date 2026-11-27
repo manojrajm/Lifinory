@@ -35,7 +35,13 @@
       "expo-secure-store",
       "expo-video",
       "expo-sharing",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Allow LiFNORY to access your contacts to quickly add family nominees to your Trusted Circle."
+        }
+      ]
     ]
   }
 }
