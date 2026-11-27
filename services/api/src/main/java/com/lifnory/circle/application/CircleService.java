@@ -295,13 +295,13 @@ public class CircleService {
         );
 
         if (normalizedEmail != null) {
-            emailService.sendSecurityAlertAsync(
+            emailService.sendCircleNominationInviteAsync(
                     normalizedEmail,
                     saved.getNomineeName(),
-                    "Trusted Circle Nomination",
-                    owner.getFullName() + " added you as a Trusted Circle emergency nominee (" + delayHours
-                            + "h challenge delay) for categories: " + String.join(", ", catNames)
-                            + ". Open LiFNORY -> Circle -> My Nominations to accept."
+                    owner.getFullName(),
+                    saved.getRelationship(),
+                    catNames,
+                    delayHours
             );
         }
 
@@ -429,13 +429,14 @@ public class CircleService {
                     saved.getId(),
                     null
             );
-            emailService.sendSecurityAlertAsync(
+            emailService.sendEmergencyRequestedAlertAsync(
                     owner.getEmail(),
                     owner.getFullName(),
-                    "URGENT: Emergency Access Requested",
-                    link.getNomineeName() + " requested emergency access to [" + String.join(", ", catNames)
-                            + "]. Reason: \"" + saved.getReason() + "\". It will auto-unlock after "
-                            + link.getDelayHours() + " hours unless you tap Reject inside Trusted Circle."
+                    link.getNomineeName(),
+                    link.getRelationship(),
+                    catNames,
+                    saved.getReason(),
+                    link.getDelayHours()
             );
         }
 
@@ -474,11 +475,19 @@ public class CircleService {
 
         nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
             if (link.getNomineeEmail() != null) {
-                emailService.sendSecurityAlertAsync(
+                String ownerName = userRepository.findById(req.getOwnerUserId())
+                        .map(User::getFullName)
+                        .orElse("Vault Owner");
+                List<String> catNames = link.getOwnerVaultId() != null
+                        ? resolveCategoryNames(link.parsedAllowedCategoryIds(), loadCategoryNameMap(link.getOwnerVaultId()))
+                        : List.of();
+                emailService.sendEmergencyDecisionEmailAsync(
                         link.getNomineeEmail(),
                         link.getNomineeName(),
-                        "Emergency Handover Rejected",
-                        "The vault owner rejected or locked the emergency access request. No documents were released."
+                        ownerName,
+                        catNames,
+                        false,
+                        false
                 );
             }
         });
@@ -511,11 +520,19 @@ public class CircleService {
 
         nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
             if (link.getNomineeEmail() != null) {
-                emailService.sendSecurityAlertAsync(
+                String ownerName = userRepository.findById(req.getOwnerUserId())
+                        .map(User::getFullName)
+                        .orElse("Vault Owner");
+                List<String> catNames = link.getOwnerVaultId() != null
+                        ? resolveCategoryNames(link.parsedAllowedCategoryIds(), loadCategoryNameMap(link.getOwnerVaultId()))
+                        : List.of();
+                emailService.sendEmergencyDecisionEmailAsync(
                         link.getNomineeEmail(),
                         link.getNomineeName(),
-                        "Emergency Vault Access Granted",
-                        "The vault owner approved your emergency handover request. Scoped read-only documents are now available under Circle -> My Nominations."
+                        ownerName,
+                        catNames,
+                        true,
+                        false
                 );
             }
         });
@@ -591,11 +608,19 @@ public class CircleService {
 
             nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
                 if (link.getNomineeEmail() != null) {
-                    emailService.sendSecurityAlertAsync(
+                    String ownerName = userRepository.findById(req.getOwnerUserId())
+                            .map(User::getFullName)
+                            .orElse("Vault Owner");
+                    List<String> catNames = link.getOwnerVaultId() != null
+                            ? resolveCategoryNames(link.parsedAllowedCategoryIds(), loadCategoryNameMap(link.getOwnerVaultId()))
+                            : List.of();
+                    emailService.sendEmergencyDecisionEmailAsync(
                             link.getNomineeEmail(),
                             link.getNomineeName(),
-                            "Emergency Handover Released",
-                            "The waiting period ended without owner rejection. Scoped read-only vault documents are now unlocked under Trusted Circle."
+                            ownerName,
+                            catNames,
+                            true,
+                            true
                     );
                 }
             });

@@ -36,6 +36,7 @@ public class AuthService {
     private final SessionService sessionService;
     private final SecurityRecoveryService securityRecoveryService;
     private final AuditLogService auditLogService;
+    private final EmailService emailService;
 
     @Transactional
     public LoginResponse login(LoginRequest request, String clientIp, String userAgent) {
@@ -151,6 +152,7 @@ public class AuthService {
 
         Vault savedVault = vaultRepository.save(vault);
         log.info("Provisioned personal vault with id: {} for user: {}", savedVault.getId(), savedUser.getId());
+        emailService.sendWelcomeEmailAsync(savedUser.getEmail(), savedUser.getFullName(), savedVault.getId());
 
         return AuthResponse.builder()
                 .userId(savedUser.getId())

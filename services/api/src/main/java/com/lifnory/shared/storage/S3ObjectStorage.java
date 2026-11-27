@@ -76,8 +76,10 @@ public class S3ObjectStorage implements ObjectStorage {
     }
 
     private S3Presigner resolvePresigner(URI publicEndpointOverride) {
-        // Explicit configured public endpoint takes precedence (e.g., production S3 / CDN)
-        if (configuredPublicEndpoint != null && !configuredPublicEndpoint.isBlank()) {
+        // Explicit non-local configured public endpoint takes precedence (e.g., production S3 / R2 / CDN)
+        if (configuredPublicEndpoint != null
+                && !configuredPublicEndpoint.isBlank()
+                && !isLocalEndpoint(configuredPublicEndpoint)) {
             URI configuredUri = URI.create(configuredPublicEndpoint);
             return presignerCache.computeIfAbsent(configuredUri, this::buildPresigner);
         }

@@ -71,11 +71,14 @@ public class SecurityRecoveryService {
         userRepository.save(user);
 
         sessionService.revokeOtherSessions(userId, currentSessionId);
-        emailService.sendSecurityAlertAsync(
+        emailService.sendSecurityEventEmailAsync(
                 user.getEmail(),
                 user.getFullName(),
                 "Master Password Changed",
-                "Your Lifnory Sovereign Vault Master Password was updated and all other active sessions were signed out."
+                "your LiFNORY Sovereign Vault Master Password was updated and all other active sessions were signed out.",
+                "SECURITY UPDATE",
+                EmailService.EventTone.INFO,
+                java.util.Map.of("Event", "Password Updated", "Other Sessions", "Signed Out")
         );
     }
 
@@ -99,11 +102,14 @@ public class SecurityRecoveryService {
         user.setRecoveryKeyCreatedAt(now);
         userRepository.save(user);
 
-        emailService.sendSecurityAlertAsync(
+        emailService.sendSecurityEventEmailAsync(
                 user.getEmail(),
                 user.getFullName(),
                 "Vault Recovery Key Generated",
-                "A new 24-character Sovereign Recovery Key ending in " + hint + " was generated for your vault."
+                "a new 24-character Sovereign Recovery Key was generated for your account.",
+                "RECOVERY KEY",
+                EmailService.EventTone.WARNING,
+                java.util.Map.of("Key Suffix Hint", "•••• " + hint, "Protection", "BCrypt Salted Hash")
         );
 
         return new RecoveryKeyResponse(rawKey, hint, now);
@@ -175,11 +181,14 @@ public class SecurityRecoveryService {
         userRepository.save(user);
 
         sessionService.revokeAllSessions(user.getId());
-        emailService.sendSecurityAlertAsync(
+        emailService.sendSecurityEventEmailAsync(
                 user.getEmail(),
                 user.getFullName(),
                 "Master Password Reset Completed",
-                "Your Lifnory Vault password was reset via account recovery. All prior device sessions have been signed out."
+                "your LiFNORY Vault password was reset via account recovery. All previous active sessions were signed out.",
+                "RECOVERY COMPLETE",
+                EmailService.EventTone.INFO,
+                java.util.Map.of("Method", hasRecoveryKey ? "24-Char Recovery Key" : "Email OTP", "Sessions", "All Revoked")
         );
     }
 
@@ -229,11 +238,14 @@ public class SecurityRecoveryService {
         userRepository.save(user);
 
         List<String> backupCodes = generateAndStoreBackupCodes(user.getId());
-        emailService.sendSecurityAlertAsync(
+        emailService.sendSecurityEventEmailAsync(
                 user.getEmail(),
                 user.getFullName(),
                 "Two-Factor Authentication Enabled",
-                "TOTP Two-Factor Authentication is now active on your Lifnory Sovereign Vault."
+                "TOTP Two-Factor Authentication is now active on your LiFNORY Sovereign Vault.",
+                "2FA PROTECTED",
+                EmailService.EventTone.SUCCESS,
+                java.util.Map.of("Method", "Authenticator App (TOTP)", "Backup Codes", "8 Codes Generated")
         );
 
         return new MfaEnableResponse(true, now, backupCodes);
@@ -262,11 +274,14 @@ public class SecurityRecoveryService {
         userRepository.save(user);
         backupCodeRepository.deleteByUserId(userId);
 
-        emailService.sendSecurityAlertAsync(
+        emailService.sendSecurityEventEmailAsync(
                 user.getEmail(),
                 user.getFullName(),
                 "Two-Factor Authentication Disabled",
-                "Two-Factor Authentication was turned off for your Lifnory Vault."
+                "Two-Factor Authentication was turned off for your LiFNORY Vault.",
+                "2FA DISABLED",
+                EmailService.EventTone.WARNING,
+                java.util.Map.of("MFA Status", "Disabled", "Recommendation", "Re-enable under Profile Security")
         );
     }
 

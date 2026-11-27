@@ -107,7 +107,7 @@ class CircleServiceTest {
         assertEquals("PENDING", result.status());
         assertTrue(result.linkedAccount());
         assertEquals("+919876543210", result.nomineePhoneE164());
-        verify(emailService, never()).sendSecurityAlertAsync(any(), any(), any(), any());
+        verify(emailService, never()).sendCircleNominationInviteAsync(any(), any(), any(), any(), any(), anyInt());
     }
 
     @Test
