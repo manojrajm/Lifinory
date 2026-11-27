@@ -1,13 +1,21 @@
-# 🛡️ LiFNORY — Personal Life Management & Sovereign Digital Vault
+<p align="center">
+  <img src="./Logooo.png" alt="LiFNORY Logo" width="132" />
+</p>
 
-> **"Your Life. Securely in One Place."**
+<h1 align="center">LiFNORY — Personal Life Management &amp; Sovereign Digital Vault</h1>
 
-[![Java](https://img.shields.io/badge/Java-21-007396?logo=openjdk&logoColor=white)](#tech-stack)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?logo=springboot&logoColor=white)](#tech-stack)
-[![React Native](https://img.shields.io/badge/React%20Native-0.88.1-61DAFB?logo=react&logoColor=black)](#tech-stack)
-[![Expo](https://img.shields.io/badge/Expo%20SDK-58-000020?logo=expo&logoColor=white)](#tech-stack)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](#local-infrastructure)
-[![MinIO](https://img.shields.io/badge/Object%20Storage-MinIO%20S3-C72E49)](#local-infrastructure)
+<p align="center">
+  <strong>"Your Life. Securely in One Place."</strong>
+</p>
+
+<p align="center">
+  <a href="#tech-stack"><img src="https://img.shields.io/badge/Java-21-007396?logo=openjdk&logoColor=white" alt="Java 21" /></a>
+  <a href="#tech-stack"><img src="https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?logo=springboot&logoColor=white" alt="Spring Boot 4.2.0" /></a>
+  <a href="#tech-stack"><img src="https://img.shields.io/badge/React%20Native-0.88.1-61DAFB?logo=react&logoColor=black" alt="React Native 0.88.1" /></a>
+  <a href="#tech-stack"><img src="https://img.shields.io/badge/Expo%20SDK-58-000020?logo=expo&logoColor=white" alt="Expo SDK 58" /></a>
+  <a href="#local-development--quickstart"><img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 16" /></a>
+  <a href="#local-development--quickstart"><img src="https://img.shields.io/badge/Object%20Storage-MinIO%20S3-C72E49" alt="MinIO S3" /></a>
+</p>
 
 LiFNORY is a privacy-first personal life management platform designed to organize critical life documents, track document renewals and personal reminders, secure account access with hardware-backed biometrics and TOTP 2FA, and enforce fail-safe, time-locked emergency handover protocols for trusted family nominees.
 
