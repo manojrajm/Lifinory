@@ -3,22 +3,22 @@ import {
   View,
   Text,
   StyleSheet,
-  ScrollView,
   RefreshControl,
   TouchableOpacity,
   ActivityIndicator,
   Image,
   ImageBackground,
-  Animated,
-  Pressable,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import Transition from 'react-native-screen-transitions';
+import Animated, { useAnimatedRef } from 'react-native-reanimated';
 import { useAuth } from '../../src/context/AuthContext';
 import { api, VaultCategory, VaultDocument, formatBytes } from '../../src/services/api';
 import { CATEGORY_ORDER, CATEGORY_IMAGES } from '../../src/constants/categories';
+import { categoryZoomId } from '../../src/constants/transitionState';
 
 const FIVE_GB_BYTES = 5 * 1024 * 1024 * 1024;
 
@@ -86,107 +86,10 @@ function CircularQuotaRing({ percent }: { percent: number }) {
   );
 }
 
-function AnimatedVaultCategoryCard({
-  cat,
-  catCount,
-  isSelected,
-  bgSource,
-  onSelectWithZoom,
-}: {
-  cat: VaultCategory;
-  catCount: number;
-  isSelected: boolean;
-  bgSource: any;
-  onSelectWithZoom: (rect: { x: number; y: number; width: number; height: number }) => void;
-}) {
-  const cardRef = useRef<React.ComponentRef<typeof View>>(null);
-  const pressScale = useRef(new Animated.Value(1)).current;
-
-  const handlePressIn = () => {
-    Animated.spring(pressScale, {
-      toValue: 0.955,
-      useNativeDriver: true,
-      speed: 40,
-      bounciness: 4,
-    }).start();
-  };
-
-  const handlePressOut = () => {
-    Animated.spring(pressScale, {
-      toValue: 1,
-      useNativeDriver: true,
-      speed: 35,
-      bounciness: 4,
-    }).start();
-  };
-
-  const handlePress = () => {
-    if (cardRef.current?.measureInWindow) {
-      cardRef.current.measureInWindow((x: number, y: number, width: number, height: number) => {
-        if (width > 0 && height > 0) {
-          onSelectWithZoom({ x, y, width, height });
-        } else {
-          onSelectWithZoom({ x: 16, y: 360, width: 170, height: 92 });
-        }
-      });
-    } else {
-      onSelectWithZoom({ x: 16, y: 360, width: 170, height: 92 });
-    }
-  };
-
-  return (
-    <Pressable
-      onPressIn={handlePressIn}
-      onPressOut={handlePressOut}
-      onPress={handlePress}
-      style={[styles.categoryCard, isSelected && styles.categoryCardSelected]}
-    >
-      <View ref={cardRef} collapsable={false} style={styles.categoryAnimatedInner}>
-        <Animated.View style={[styles.categoryAnimatedInner, { transform: [{ scale: pressScale }] }]}>
-        <ImageBackground
-          source={bgSource}
-          style={styles.catBg}
-          imageStyle={styles.catBgImage}
-          resizeMode="cover"
-          fadeDuration={0}
-        >
-          <LinearGradient
-            colors={[
-              'rgba(6, 12, 26, 0.96)',
-              'rgba(6, 12, 26, 0.74)',
-              'rgba(6, 12, 26, 0.14)',
-            ]}
-            locations={[0, 0.48, 1]}
-            start={{ x: 0, y: 0.5 }}
-            end={{ x: 1, y: 0.5 }}
-            style={StyleSheet.absoluteFill}
-          />
-
-          <View style={styles.catOverlayContent}>
-            <Text style={styles.catTitle} numberOfLines={2}>
-              {cat.name}
-            </Text>
-
-            <View style={styles.catBottomRow}>
-              <Text style={styles.catFileCount}>
-                {catCount} {catCount === 1 ? 'File' : 'Files'}
-              </Text>
-              <View style={styles.catChevronCircle}>
-                <Ionicons name="chevron-forward" size={12} color="#E2E8F0" />
-              </View>
-            </View>
-          </View>
-        </ImageBackground>
-        </Animated.View>
-      </View>
-    </Pressable>
-  );
-}
-
 export default function VaultHomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const scrollRef = useAnimatedRef<Animated.ScrollView>();
   const { user, token, urgentReminderCount, refreshReminderBadge } = useAuth();
 
   const [categories, setCategories] = useState<VaultCategory[]>([]);
@@ -327,7 +230,7 @@ export default function VaultHomeScreen() {
         </View>
       </View>
 
-      <ScrollView
+      <Transition.ScrollView
         ref={scrollRef}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
@@ -421,27 +324,55 @@ export default function VaultHomeScreen() {
               CATEGORY_IMAGES[cat.slug] || require('../../assets/Cards/Finance.jpeg');
 
             return (
-              <AnimatedVaultCategoryCard
+              <Transition.Boundary
                 key={cat.id}
-                cat={cat}
-                catCount={catCount}
-                isSelected={isSelected}
-                bgSource={bgSource}
-                onSelectWithZoom={(rect) =>
+                id={cat.id}
+                anchor="top"
+                scaleMode="uniform"
+                style={[styles.categoryCard, isSelected && styles.categoryCardSelected]}
+                onPress={() => {
+                  categoryZoomId.value = cat.id;
                   router.push({
                     pathname: '/category/[id]',
-                    params: {
-                      id: cat.id,
-                      slug: cat.slug,
-                      name: cat.name,
-                      ox: String(Math.round(rect.x)),
-                      oy: String(Math.round(rect.y)),
-                      ow: String(Math.round(rect.width)),
-                      oh: String(Math.round(rect.height)),
-                    },
-                  })
-                }
-              />
+                    params: { id: cat.id, slug: cat.slug, name: cat.name },
+                  });
+                }}
+              >
+                <ImageBackground
+                  source={bgSource}
+                  style={styles.catBg}
+                  imageStyle={styles.catBgImage}
+                  resizeMode="cover"
+                  fadeDuration={0}
+                >
+                  <LinearGradient
+                    colors={[
+                      'rgba(6, 12, 26, 0.96)',
+                      'rgba(6, 12, 26, 0.74)',
+                      'rgba(6, 12, 26, 0.14)',
+                    ]}
+                    locations={[0, 0.48, 1]}
+                    start={{ x: 0, y: 0.5 }}
+                    end={{ x: 1, y: 0.5 }}
+                    style={StyleSheet.absoluteFill}
+                  />
+
+                  <View style={styles.catOverlayContent}>
+                    <Text style={styles.catTitle} numberOfLines={2}>
+                      {cat.name}
+                    </Text>
+
+                    <View style={styles.catBottomRow}>
+                      <Text style={styles.catFileCount}>
+                        {catCount} {catCount === 1 ? 'File' : 'Files'}
+                      </Text>
+                      <View style={styles.catChevronCircle}>
+                        <Ionicons name="chevron-forward" size={12} color="#E2E8F0" />
+                      </View>
+                    </View>
+                  </View>
+                </ImageBackground>
+              </Transition.Boundary>
             );
           })}
         </View>
@@ -514,7 +445,7 @@ export default function VaultHomeScreen() {
             ))}
           </View>
         )}
-      </ScrollView>
+      </Transition.ScrollView>
     </View>
   );
 }

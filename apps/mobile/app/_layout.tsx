@@ -1,13 +1,20 @@
 import 'react-native-gesture-handler';
 import React, { useEffect } from 'react';
-import { DarkTheme, Stack, ThemeProvider, useRouter } from 'expo-router';
+import { DarkTheme, ThemeProvider, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import Transition from 'react-native-screen-transitions';
+import { BlankStack } from 'react-native-screen-transitions/expo-router';
 import { AuthProvider } from '../src/context/AuthContext';
 import { configureNotifications } from '../src/services/notificationService';
+import {
+  categoryZoomOptions,
+  fadeScreenOptions,
+  slideFromRightOptions,
+} from '../src/constants/transitionState';
 
 const LifnoryNavTheme = {
   ...DarkTheme,
@@ -51,36 +58,21 @@ export default function RootLayout() {
           <AuthProvider>
             <StatusBar style="light" />
             <NotificationNavigationBridge />
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: '#040914' },
-                animation: 'slide_from_right',
-                animationDuration: 300,
-                gestureEnabled: true,
-              }}
-            >
-              <Stack.Screen name="index" options={{ animation: 'fade', animationDuration: 240 }} />
-              <Stack.Screen name="login" options={{ animation: 'fade', animationDuration: 280 }} />
-              <Stack.Screen name="forgot-password" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="(tabs)" options={{ animation: 'fade', animationDuration: 260 }} />
-              <Stack.Screen
-                name="category/[id]"
-                options={{
-                  presentation: 'transparentModal',
-                  animation: 'none',
-                  contentStyle: { backgroundColor: 'transparent' },
-                }}
-              />
-              <Stack.Screen
+            <BlankStack screenOptions={slideFromRightOptions}>
+              <BlankStack.Screen name="index" options={fadeScreenOptions} />
+              <BlankStack.Screen name="login" options={fadeScreenOptions} />
+              <BlankStack.Screen name="forgot-password" options={slideFromRightOptions} />
+              <BlankStack.Screen name="(tabs)" options={fadeScreenOptions} />
+              <BlankStack.Screen name="category/[id]" options={categoryZoomOptions} />
+              <BlankStack.Screen
                 name="document/[id]"
-                options={{ animation: 'fade_from_bottom', animationDuration: 300 }}
+                options={{ ...Transition.Presets.SlideFromBottom() }}
               />
-              <Stack.Screen name="security/recovery" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="security/two-factor" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="security/sessions" options={{ animation: 'slide_from_right' }} />
-              <Stack.Screen name="+not-found" options={{ animation: 'fade' }} />
-            </Stack>
+              <BlankStack.Screen name="security/recovery" options={slideFromRightOptions} />
+              <BlankStack.Screen name="security/two-factor" options={slideFromRightOptions} />
+              <BlankStack.Screen name="security/sessions" options={slideFromRightOptions} />
+              <BlankStack.Screen name="+not-found" options={fadeScreenOptions} />
+            </BlankStack>
           </AuthProvider>
         </ThemeProvider>
       </SafeAreaProvider>
