@@ -21,6 +21,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import { biometricService } from '../../src/services/biometricService';
+import { ShareSecurityModal } from '../../src/components/ShareSecurityModal';
 import {
   api,
   DocumentDetailResponse,
@@ -102,6 +103,7 @@ export default function DocumentViewerScreen() {
   const [downloading, setDownloading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [imageError, setImageError] = useState(false);
+  const [shareAuthVisible, setShareAuthVisible] = useState(false);
 
   const lockNow = useCallback(() => {
     setIsUnlocked(false);
@@ -269,7 +271,7 @@ export default function DocumentViewerScreen() {
     }
   };
 
-  const handleShareOrSave = async () => {
+  const executeShareOrSave = async () => {
     if (!downloadUrl || !doc) return;
     if (Platform.OS === 'web') {
       Linking.openURL(downloadUrl);
@@ -294,6 +296,11 @@ export default function DocumentViewerScreen() {
     } finally {
       setDownloading(false);
     }
+  };
+
+  const handleShareOrSave = () => {
+    if (!downloadUrl || !doc) return;
+    setShareAuthVisible(true);
   };
 
   const handleDelete = () => {
@@ -672,6 +679,18 @@ export default function DocumentViewerScreen() {
           </TouchableOpacity>
         </ScrollView>
       )}
+
+      <ShareSecurityModal
+        visible={shareAuthVisible}
+        token={token}
+        documentTitle={doc?.displayName || 'Vault Document'}
+        biometricCapability={biometricCapability}
+        onCancel={() => setShareAuthVisible(false)}
+        onVerified={() => {
+          setShareAuthVisible(false);
+          executeShareOrSave();
+        }}
+      />
     </View>
   );
 }

@@ -33,6 +33,10 @@ import { useAuth } from '../src/context/AuthContext';
 import { api, VaultCategory, formatBytes } from '../src/services/api';
 import { CATEGORY_IMAGES, CATEGORY_ORDER } from '../src/constants/categories';
 import { DatePickerField } from '../src/components/DatePickerField';
+import {
+  CloudSyncStatus,
+  CloudUploadTransition,
+} from '../src/components/CloudUploadTransition';
 
 interface SelectedFile {
   uri: string;
@@ -83,6 +87,10 @@ export default function UploadSheetScreen() {
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadStage, setUploadStage] = useState('');
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
+  const [uploadedDocId, setUploadedDocId] = useState<string | null>(null);
+  const [uploadedDocTitle, setUploadedDocTitle] = useState('');
+  const [syncError, setSyncError] = useState('');
 
   const topSafePadding = Math.max(insets.top + 6, 36);
 
@@ -262,7 +270,12 @@ export default function UploadSheetScreen() {
       return;
     }
 
+    snapTo(1);
     setUploading(true);
+    setSyncStatus('uploading');
+    setSyncError('');
+    setUploadedDocId(null);
+    setUploadedDocTitle(displayName.trim());
     setUploadProgress(8);
     setUploadStage('1/3 Signing Pre-Authorized S3 Session...');
 
@@ -279,7 +292,7 @@ export default function UploadSheetScreen() {
       });
 
       setUploadProgress(18);
-      setUploadStage('2/3 Streaming Directly to MinIO S3...');
+      setUploadStage('2/3 Streaming Encrypted File to MinIO Cloud...');
 
       await api.uploadBinaryToS3(
         session.uploadUrl,
@@ -291,7 +304,7 @@ export default function UploadSheetScreen() {
       );
 
       setUploadProgress(94);
-      setUploadStage('3/3 Verifying SHA-256 & Activating...');
+      setUploadStage('3/3 Verifying SHA-256 Seal & Activating...');
 
       const completed = await api.completeUpload(
         token,
@@ -301,30 +314,13 @@ export default function UploadSheetScreen() {
 
       setUploadProgress(100);
       setUploadStage('Vault Ingestion Complete!');
+      setUploadedDocId(completed.id);
+      setUploadedDocTitle(completed.displayName);
+      setSyncStatus('success');
       refreshReminderBadge();
-
-      Alert.alert(
-        'Secured in Vault',
-        `"${completed.displayName}" has been verified in MinIO S3 and activated.`,
-        [
-          {
-            text: 'Done',
-            onPress: () => {
-              resetForm();
-              router.back();
-            },
-          },
-          {
-            text: 'Open Viewer',
-            onPress: () => {
-              resetForm();
-              router.replace(`/document/${completed.id}`);
-            },
-          },
-        ]
-      );
     } catch (err: any) {
-      Alert.alert('Upload Failed', err.message || 'Could not complete direct-to-S3 upload.');
+      setSyncError(err?.message || 'Could not complete direct-to-S3 upload.');
+      setSyncStatus('error');
     } finally {
       setUploading(false);
     }
@@ -757,6 +753,36 @@ export default function UploadSheetScreen() {
           </LinearGradient>
         </TouchableOpacity>
       </Transition.ScrollView>
+
+      <CloudUploadTransition
+        status={syncStatus}
+        progress={uploadProgress}
+        stageLabel={uploadStage}
+        documentName={uploadedDocTitle || displayName.trim() || 'Vault Document'}
+        fileSizeLabel={selectedFile ? formatBytes(selectedFile.sizeBytes) : undefined}
+        sha256Preview={sha256Preview}
+        errorMessage={syncError}
+        onOpenViewer={() => {
+          const targetId = uploadedDocId;
+          setSyncStatus('idle');
+          resetForm();
+          if (targetId) {
+            router.replace(`/document/${targetId}`);
+          } else {
+            router.back();
+          }
+        }}
+        onDone={() => {
+          setSyncStatus('idle');
+          resetForm();
+          router.back();
+        }}
+        onRetry={() => {
+          setSyncStatus('idle');
+          handleEncryptAndUpload();
+        }}
+        onBackToForm={() => setSyncStatus('idle')}
+      />
     </KeyboardAvoidingView>
   );
 }
