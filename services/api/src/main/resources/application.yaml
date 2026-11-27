@@ -5,6 +5,8 @@ server:
 spring:
   application:
     name: lifnory-api
+  config:
+    import: optional:file:../../.env[.properties],optional:file:.env[.properties]
 
   # ----------------------------------------------------------------------------
   # Database Configuration (PostgreSQL)
