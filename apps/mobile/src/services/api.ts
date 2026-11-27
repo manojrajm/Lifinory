@@ -8,6 +8,11 @@ import { File, UploadType } from 'expo-file-system';
  * on the local Wi-Fi network never break physical-device connectivity.
  */
 function resolveApiBaseUrl(): string {
+  const configuredEnvUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
+  if (configuredEnvUrl) {
+    return configuredEnvUrl.replace(/\/+$/, '');
+  }
+
   if (Platform.OS === 'web') {
     return 'http://localhost:8085/api/v1';
   }

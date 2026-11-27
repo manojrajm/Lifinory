@@ -1,5 +1,6 @@
 server:
-  port: ${SERVER_PORT:8085}
+  port: ${PORT:${SERVER_PORT:8085}}
+  forward-headers-strategy: framework
 
 spring:
   application:
@@ -89,11 +90,12 @@ security:
 storage:
   s3:
     endpoint: ${OBJECT_STORAGE_ENDPOINT:http://127.0.0.1:9000}
+    public-endpoint: ${OBJECT_STORAGE_PUBLIC_ENDPOINT:}
     region: ${OBJECT_STORAGE_REGION:us-east-1}
     bucket: ${OBJECT_STORAGE_BUCKET:lifnory-vault-private}
     access-key: "${OBJECT_STORAGE_ACCESS_KEY:lifnory_app}"
     secret-key: "${OBJECT_STORAGE_SECRET_KEY:ManojRaj@1}"
-    path-style-access: true
+    path-style-access: ${OBJECT_STORAGE_PATH_STYLE:true}
     presigned-expiry-seconds: 900
 
 app:

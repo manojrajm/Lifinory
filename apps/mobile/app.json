@@ -19,6 +19,7 @@
       "backgroundColor": "#040914"
     },
     "android": {
+      "package": "com.lifnory.app",
       "backgroundColor": "#040914",
       "adaptiveIcon": {
         "foregroundImage": "./assets/Logoicon.png",
