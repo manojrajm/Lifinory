@@ -1,0 +1,556 @@
+package com.lifnory.circle.application;
+
+import com.lifnory.circle.domain.EmergencyHandoverRequest;
+import com.lifnory.circle.domain.HandoverStatus;
+import com.lifnory.circle.domain.NomineeStatus;
+import com.lifnory.circle.domain.TrustedNominee;
+import com.lifnory.circle.dto.*;
+import com.lifnory.circle.infrastructure.EmergencyHandoverRequestRepository;
+import com.lifnory.circle.infrastructure.TrustedNomineeRepository;
+import com.lifnory.identity.application.EmailService;
+import com.lifnory.identity.domain.User;
+import com.lifnory.identity.infrastructure.UserRepository;
+import com.lifnory.shared.exception.BadRequestException;
+import com.lifnory.shared.storage.DownloadAuthorization;
+import com.lifnory.shared.storage.ObjectStorage;
+import com.lifnory.vault.domain.Document;
+import com.lifnory.vault.domain.DocumentStatus;
+import com.lifnory.vault.domain.DocumentVersion;
+import com.lifnory.vault.domain.VaultCategory;
+import com.lifnory.vault.infrastructure.DocumentRepository;
+import com.lifnory.vault.infrastructure.DocumentVersionRepository;
+import com.lifnory.vault.infrastructure.VaultCategoryRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.stream.Collectors;
+
+@Service
+@RequiredArgsConstructor
+@Slf4j
+public class CircleService {
+
+    private final TrustedNomineeRepository nomineeRepository;
+    private final EmergencyHandoverRequestRepository handoverRepository;
+    private final UserRepository userRepository;
+    private final VaultCategoryRepository categoryRepository;
+    private final DocumentRepository documentRepository;
+    private final DocumentVersionRepository documentVersionRepository;
+    private final ObjectStorage objectStorage;
+    private final EmailService emailService;
+
+    @Transactional
+    public CircleOverviewResponse getOverview(UUID currentUserId) {
+        promoteDueCountdownRequests();
+
+        User currentUser = userRepository.findById(currentUserId)
+                .orElseThrow(() -> new BadRequestException("User account not found."));
+
+        List<TrustedNominee> myNomineeEntities = nomineeRepository
+                .findByOwnerUserIdAndStatusNotOrderByCreatedAtDesc(currentUserId, NomineeStatus.REVOKED);
+
+        Map<UUID, String> ownerCatNames = loadCategoryNameMap(
+                myNomineeEntities.isEmpty() ? null : myNomineeEntities.get(0).getOwnerVaultId()
+        );
+
+        List<NomineeSummaryDto> myNominees = myNomineeEntities.stream()
+                .map(n -> {
+                    EmergencyHandoverRequest latest = handoverRepository
+                            .findFirstByNomineeLinkIdOrderByRequestedAtDesc(n.getId())
+                            .orElse(null);
+                    List<UUID> catIds = n.parsedAllowedCategoryIds();
+                    List<String> catNames = resolveCategoryNames(catIds, ownerCatNames);
+                    HandoverRequestDto latestDto = latest != null
+                            ? mapHandoverDto(latest, n, currentUser.getFullName(), catNames)
+                            : null;
+                    return new NomineeSummaryDto(
+                            n.getId(),
+                            n.getNomineeName(),
+                            n.getNomineeEmail(),
+                            n.getRelationship(),
+                            n.getDelayHours(),
+                            n.getStatus().name(),
+                            n.getInviteToken(),
+                            catIds,
+                            catNames,
+                            latestDto,
+                            n.getCreatedAt()
+                    );
+                })
+                .toList();
+
+        List<EmergencyHandoverRequest> activeRequests = handoverRepository
+                .findByOwnerUserIdAndStatusOrderByRequestedAtDesc(currentUserId, HandoverStatus.COUNTDOWN);
+
+        Map<UUID, TrustedNominee> nomineeById = myNomineeEntities.stream()
+                .collect(Collectors.toMap(TrustedNominee::getId, n -> n));
+
+        List<HandoverRequestDto> incomingAlerts = activeRequests.stream()
+                .map(req -> {
+                    TrustedNominee link = nomineeById.get(req.getNomineeLinkId());
+                    if (link == null) {
+                        link = nomineeRepository.findById(req.getNomineeLinkId()).orElse(null);
+                    }
+                    if (link == null) return null;
+                    List<String> catNames = resolveCategoryNames(link.parsedAllowedCategoryIds(), ownerCatNames);
+                    return mapHandoverDto(req, link, currentUser.getFullName(), catNames);
+                })
+                .filter(Objects::nonNull)
+                .toList();
+
+        List<TrustedNominee> rawNominations = nomineeRepository
+                .findNominationsForUser(currentUserId, currentUser.getEmail());
+
+        List<NominationItemDto> myNominations = rawNominations.stream()
+                .map(n -> {
+                    if (n.getNomineeUserId() == null) {
+                        n.setNomineeUserId(currentUserId);
+                        nomineeRepository.save(n);
+                    }
+                    User owner = userRepository.findById(n.getOwnerUserId()).orElse(null);
+                    String ownerName = owner != null ? owner.getFullName() : "Vault Owner";
+                    String ownerEmail = owner != null ? owner.getEmail() : "";
+                    Map<UUID, String> catNamesMap = loadCategoryNameMap(n.getOwnerVaultId());
+                    List<String> catNames = resolveCategoryNames(n.parsedAllowedCategoryIds(), catNamesMap);
+                    EmergencyHandoverRequest latest = handoverRepository
+                            .findFirstByNomineeLinkIdOrderByRequestedAtDesc(n.getId())
+                            .orElse(null);
+                    HandoverRequestDto latestDto = latest != null
+                            ? mapHandoverDto(latest, n, ownerName, catNames)
+                            : null;
+                    return new NominationItemDto(
+                            n.getId(),
+                            ownerName,
+                            ownerEmail,
+                            n.getRelationship(),
+                            n.getDelayHours(),
+                            n.getStatus().name(),
+                            catNames,
+                            latestDto,
+                            n.getCreatedAt()
+                    );
+                })
+                .toList();
+
+        int verifiedCount = (int) myNomineeEntities.stream()
+                .filter(n -> n.getStatus() == NomineeStatus.VERIFIED)
+                .count();
+
+        return new CircleOverviewResponse(
+                myNominees,
+                incomingAlerts,
+                myNominations,
+                verifiedCount,
+                incomingAlerts.size()
+        );
+    }
+
+    @Transactional
+    public NomineeSummaryDto addNominee(UUID ownerUserId, UUID ownerVaultId, CreateNomineeRequest request) {
+        User owner = userRepository.findById(ownerUserId)
+                .orElseThrow(() -> new BadRequestException("Owner account not found."));
+
+        String normalizedEmail = request.nomineeEmail().trim().toLowerCase();
+        if (owner.getEmail().equalsIgnoreCase(normalizedEmail)) {
+            throw new BadRequestException("You cannot nominate your own email address.");
+        }
+
+        nomineeRepository.findByOwnerUserIdAndNomineeEmailIgnoreCaseAndStatusNot(
+                ownerUserId, normalizedEmail, NomineeStatus.REVOKED
+        ).ifPresent(existing -> {
+            throw new BadRequestException("This email is already in your Trusted Circle.");
+        });
+
+        int delayHours = normalizeDelayHours(request.delayHours());
+        Map<UUID, String> catNamesMap = loadCategoryNameMap(ownerVaultId);
+        List<UUID> validCatIds = request.allowedCategoryIds().stream()
+                .distinct()
+                .filter(catNamesMap::containsKey)
+                .toList();
+
+        if (validCatIds.isEmpty()) {
+            throw new BadRequestException("Select at least one valid category from your vault.");
+        }
+
+        UUID matchedNomineeUserId = userRepository.findByEmailActive(normalizedEmail)
+                .map(User::getId)
+                .orElse(null);
+
+        TrustedNominee entity = new TrustedNominee();
+        entity.setOwnerUserId(ownerUserId);
+        entity.setOwnerVaultId(ownerVaultId);
+        entity.setNomineeUserId(matchedNomineeUserId);
+        entity.setNomineeEmail(normalizedEmail);
+        entity.setNomineeName(request.nomineeName().trim());
+        entity.setRelationship(request.relationship().trim());
+        entity.setAllowedCategoryIdsCsv(validCatIds.stream().map(UUID::toString).collect(Collectors.joining(",")));
+        entity.setDelayHours(delayHours);
+        entity.setStatus(NomineeStatus.PENDING);
+        entity.setInviteToken(UUID.randomUUID().toString().replace("-", ""));
+        entity.setCreatedAt(Instant.now());
+        entity.setUpdatedAt(Instant.now());
+
+        TrustedNominee saved = nomineeRepository.save(entity);
+        List<String> catNames = resolveCategoryNames(validCatIds, catNamesMap);
+
+        emailService.sendSecurityAlertAsync(
+                normalizedEmail,
+                saved.getNomineeName(),
+                "Trusted Circle Nomination",
+                owner.getFullName() + " added you as a Trusted Circle emergency nominee (" + delayHours
+                        + "h challenge delay) for categories: " + String.join(", ", catNames)
+                        + ". Open LiFNORY -> Circle -> My Nominations to accept."
+        );
+
+        return new NomineeSummaryDto(
+                saved.getId(),
+                saved.getNomineeName(),
+                saved.getNomineeEmail(),
+                saved.getRelationship(),
+                saved.getDelayHours(),
+                saved.getStatus().name(),
+                saved.getInviteToken(),
+                validCatIds,
+                catNames,
+                null,
+                saved.getCreatedAt()
+        );
+    }
+
+    @Transactional
+    public void updateNominee(UUID ownerUserId, UUID ownerVaultId, UUID nomineeId, UpdateNomineeRequest request) {
+        TrustedNominee nominee = nomineeRepository.findByIdAndOwnerUserId(nomineeId, ownerUserId)
+                .orElseThrow(() -> new BadRequestException("Nominee not found."));
+        if (nominee.getStatus() == NomineeStatus.REVOKED) {
+            throw new BadRequestException("Revoked nominees cannot be modified.");
+        }
+
+        Map<UUID, String> catNamesMap = loadCategoryNameMap(ownerVaultId);
+        List<UUID> validCatIds = request.allowedCategoryIds().stream()
+                .distinct()
+                .filter(catNamesMap::containsKey)
+                .toList();
+        if (validCatIds.isEmpty()) {
+            throw new BadRequestException("Select at least one valid vault category.");
+        }
+
+        if (request.relationship() != null && !request.relationship().isBlank()) {
+            nominee.setRelationship(request.relationship().trim());
+        }
+        if (request.delayHours() != null) {
+            nominee.setDelayHours(normalizeDelayHours(request.delayHours()));
+        }
+        nominee.setAllowedCategoryIdsCsv(validCatIds.stream().map(UUID::toString).collect(Collectors.joining(",")));
+        nominee.setUpdatedAt(Instant.now());
+        nomineeRepository.save(nominee);
+    }
+
+    @Transactional
+    public void revokeNominee(UUID ownerUserId, UUID nomineeId) {
+        TrustedNominee nominee = nomineeRepository.findByIdAndOwnerUserId(nomineeId, ownerUserId)
+                .orElseThrow(() -> new BadRequestException("Nominee not found."));
+        nominee.setStatus(NomineeStatus.REVOKED);
+        nominee.setUpdatedAt(Instant.now());
+        nomineeRepository.save(nominee);
+
+        handoverRepository.findFirstByNomineeLinkIdAndStatusOrderByRequestedAtDesc(nomineeId, HandoverStatus.COUNTDOWN)
+                .ifPresent(req -> {
+                    req.setStatus(HandoverStatus.REVOKED);
+                    req.setResolvedAt(Instant.now());
+                    req.setResolvedByUserId(ownerUserId);
+                    handoverRepository.save(req);
+                });
+        handoverRepository.findFirstByNomineeLinkIdAndStatusOrderByRequestedAtDesc(nomineeId, HandoverStatus.APPROVED)
+                .ifPresent(req -> {
+                    req.setStatus(HandoverStatus.REVOKED);
+                    req.setResolvedAt(Instant.now());
+                    req.setResolvedByUserId(ownerUserId);
+                    handoverRepository.save(req);
+                });
+    }
+
+    @Transactional
+    public void acceptNomination(UUID userId, UUID nomineeId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new BadRequestException("User not found."));
+        TrustedNominee nominee = nomineeRepository.findById(nomineeId)
+                .orElseThrow(() -> new BadRequestException("Nomination not found."));
+
+        boolean matchesUser = userId.equals(nominee.getNomineeUserId())
+                || user.getEmail().equalsIgnoreCase(nominee.getNomineeEmail());
+        if (!matchesUser) {
+            throw new BadRequestException("You are not authorized to accept this nomination.");
+        }
+        if (nominee.getStatus() == NomineeStatus.REVOKED) {
+            throw new BadRequestException("This nomination has been revoked.");
+        }
+
+        nominee.setNomineeUserId(userId);
+        nominee.setStatus(NomineeStatus.VERIFIED);
+        nominee.setUpdatedAt(Instant.now());
+        nomineeRepository.save(nominee);
+    }
+
+    @Transactional
+    public HandoverRequestDto requestEmergencyAccess(UUID requesterUserId, RequestHandoverPayload payload) {
+        promoteDueCountdownRequests();
+
+        User requester = userRepository.findById(requesterUserId)
+                .orElseThrow(() -> new BadRequestException("Requester account not found."));
+        TrustedNominee link = nomineeRepository.findById(payload.nomineeLinkId())
+                .orElseThrow(() -> new BadRequestException("Nomination link not found."));
+
+        boolean matchesRequester = requesterUserId.equals(link.getNomineeUserId())
+                || requester.getEmail().equalsIgnoreCase(link.getNomineeEmail());
+        if (!matchesRequester) {
+            throw new BadRequestException("You are not the designated nominee for this vault.");
+        }
+        if (link.getStatus() != NomineeStatus.VERIFIED) {
+            throw new BadRequestException("Accept the Trusted Circle invitation before requesting emergency access.");
+        }
+
+        Optional<EmergencyHandoverRequest> existingCountdown = handoverRepository
+                .findFirstByNomineeLinkIdAndStatusOrderByRequestedAtDesc(link.getId(), HandoverStatus.COUNTDOWN);
+        if (existingCountdown.isPresent()) {
+            throw new BadRequestException("An emergency handover countdown is already active.");
+        }
+
+        Instant now = Instant.now();
+        Instant releaseAt = now.plus(link.getDelayHours(), ChronoUnit.HOURS);
+
+        EmergencyHandoverRequest req = new EmergencyHandoverRequest();
+        req.setNomineeLinkId(link.getId());
+        req.setRequestedByUserId(requesterUserId);
+        req.setOwnerUserId(link.getOwnerUserId());
+        req.setReason(payload.reason().trim());
+        req.setStatus(HandoverStatus.COUNTDOWN);
+        req.setRequestedAt(now);
+        req.setReleaseAt(releaseAt);
+        EmergencyHandoverRequest saved = handoverRepository.save(req);
+
+        User owner = userRepository.findById(link.getOwnerUserId()).orElse(null);
+        Map<UUID, String> catNamesMap = loadCategoryNameMap(link.getOwnerVaultId());
+        List<String> catNames = resolveCategoryNames(link.parsedAllowedCategoryIds(), catNamesMap);
+
+        if (owner != null) {
+            emailService.sendSecurityAlertAsync(
+                    owner.getEmail(),
+                    owner.getFullName(),
+                    "URGENT: Emergency Access Requested",
+                    link.getNomineeName() + " requested emergency access to [" + String.join(", ", catNames)
+                            + "]. Reason: \"" + saved.getReason() + "\". It will auto-unlock after "
+                            + link.getDelayHours() + " hours unless you tap Reject inside Trusted Circle."
+            );
+        }
+
+        return mapHandoverDto(
+                saved,
+                link,
+                owner != null ? owner.getFullName() : "Vault Owner",
+                catNames
+        );
+    }
+
+    @Transactional
+    public void rejectHandover(UUID ownerUserId, UUID handoverId) {
+        EmergencyHandoverRequest req = handoverRepository.findById(handoverId)
+                .orElseThrow(() -> new BadRequestException("Handover request not found."));
+        if (!ownerUserId.equals(req.getOwnerUserId())) {
+            throw new BadRequestException("Only the vault owner can reject this request.");
+        }
+
+        HandoverStatus nextStatus = req.getStatus() == HandoverStatus.APPROVED
+                ? HandoverStatus.REVOKED
+                : HandoverStatus.REJECTED;
+        req.setStatus(nextStatus);
+        req.setResolvedAt(Instant.now());
+        req.setResolvedByUserId(ownerUserId);
+        handoverRepository.save(req);
+
+        nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link ->
+                emailService.sendSecurityAlertAsync(
+                        link.getNomineeEmail(),
+                        link.getNomineeName(),
+                        "Emergency Handover Rejected",
+                        "The vault owner rejected or locked the emergency access request. No documents were released."
+                )
+        );
+    }
+
+    @Transactional
+    public void approveHandover(UUID ownerUserId, UUID handoverId) {
+        EmergencyHandoverRequest req = handoverRepository.findById(handoverId)
+                .orElseThrow(() -> new BadRequestException("Handover request not found."));
+        if (!ownerUserId.equals(req.getOwnerUserId())) {
+            throw new BadRequestException("Only the vault owner can approve this request.");
+        }
+        if (req.getStatus() == HandoverStatus.REJECTED || req.getStatus() == HandoverStatus.REVOKED) {
+            throw new BadRequestException("Closed handover requests cannot be approved.");
+        }
+
+        req.setStatus(HandoverStatus.APPROVED);
+        req.setResolvedAt(Instant.now());
+        req.setResolvedByUserId(ownerUserId);
+        handoverRepository.save(req);
+
+        nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link ->
+                emailService.sendSecurityAlertAsync(
+                        link.getNomineeEmail(),
+                        link.getNomineeName(),
+                        "Emergency Vault Access Granted",
+                        "The vault owner approved your emergency handover request. Scoped read-only documents are now available under Circle -> My Nominations."
+                )
+        );
+    }
+
+    @Transactional
+    public List<HandoverDocumentDto> listHandoverDocuments(UUID requesterUserId, UUID handoverId) {
+        AuthorizedHandoverContext ctx = authorizeReleasedHandover(requesterUserId, handoverId);
+        Set<UUID> allowedCats = new HashSet<>(ctx.nominee().parsedAllowedCategoryIds());
+        Map<UUID, String> catNamesMap = loadCategoryNameMap(ctx.nominee().getOwnerVaultId());
+
+        List<Document> vaultDocs = documentRepository.findByVaultIdAndStatusAndDeletedAtIsNullOrderByCreatedAtDesc(
+                ctx.nominee().getOwnerVaultId(), DocumentStatus.ACTIVE
+        );
+
+        return vaultDocs.stream()
+                .filter(d -> d.getCategoryId() != null && allowedCats.contains(d.getCategoryId()))
+                .map(d -> {
+                    DocumentVersion version = d.getCurrentVersionId() != null
+                            ? documentVersionRepository.findById(d.getCurrentVersionId()).orElse(null)
+                            : null;
+                    return new HandoverDocumentDto(
+                            d.getId(),
+                            d.getCategoryId(),
+                            catNamesMap.getOrDefault(d.getCategoryId(), "Vault Category"),
+                            d.getDisplayName(),
+                            d.getDocumentType(),
+                            d.getExpiryDate(),
+                            version != null ? version.getSizeBytes() : 0L,
+                            version != null ? version.getOriginalFilename() : null,
+                            version != null ? version.getContentType() : null,
+                            d.getCreatedAt()
+                    );
+                })
+                .toList();
+    }
+
+    @Transactional
+    public DownloadAuthorization getHandoverDocumentDownloadUrl(
+            UUID requesterUserId,
+            UUID handoverId,
+            UUID documentId,
+            URI publicEndpointOverride
+    ) {
+        AuthorizedHandoverContext ctx = authorizeReleasedHandover(requesterUserId, handoverId);
+        Set<UUID> allowedCats = new HashSet<>(ctx.nominee().parsedAllowedCategoryIds());
+
+        Document doc = documentRepository.findByIdAndVaultIdAndDeletedAtIsNull(documentId, ctx.nominee().getOwnerVaultId())
+                .orElseThrow(() -> new BadRequestException("Document not found."));
+        if (doc.getCategoryId() == null || !allowedCats.contains(doc.getCategoryId())) {
+            throw new BadRequestException("Access denied: this category is outside your nominee scope.");
+        }
+        if (doc.getCurrentVersionId() == null) {
+            throw new BadRequestException("Document file version is not ready.");
+        }
+
+        DocumentVersion version = documentVersionRepository.findById(doc.getCurrentVersionId())
+                .orElseThrow(() -> new BadRequestException("Document binary version not found."));
+
+        return objectStorage.createDownloadAuthorization(version.getObjectKey(), Duration.ofMinutes(15), publicEndpointOverride);
+    }
+
+    @Transactional
+    public int promoteDueCountdownRequests() {
+        Instant now = Instant.now();
+        List<EmergencyHandoverRequest> dueRequests = handoverRepository
+                .findByStatusAndReleaseAtLessThanEqual(HandoverStatus.COUNTDOWN, now);
+
+        for (EmergencyHandoverRequest req : dueRequests) {
+            req.setStatus(HandoverStatus.APPROVED);
+            req.setResolvedAt(now);
+            handoverRepository.save(req);
+
+            nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link ->
+                    emailService.sendSecurityAlertAsync(
+                            link.getNomineeEmail(),
+                            link.getNomineeName(),
+                            "Emergency Handover Released",
+                            "The waiting period ended without owner rejection. Scoped read-only vault documents are now unlocked under Trusted Circle."
+                    )
+            );
+            log.info("Auto-released emergency handover {} after challenge delay elapsed", req.getId());
+        }
+        return dueRequests.size();
+    }
+
+    private AuthorizedHandoverContext authorizeReleasedHandover(UUID requesterUserId, UUID handoverId) {
+        promoteDueCountdownRequests();
+
+        User requester = userRepository.findById(requesterUserId)
+                .orElseThrow(() -> new BadRequestException("User not found."));
+        EmergencyHandoverRequest req = handoverRepository.findById(handoverId)
+                .orElseThrow(() -> new BadRequestException("Handover request not found."));
+        TrustedNominee nominee = nomineeRepository.findById(req.getNomineeLinkId())
+                .orElseThrow(() -> new BadRequestException("Nominee link not found."));
+
+        boolean isDesignatedNominee = requesterUserId.equals(nominee.getNomineeUserId())
+                || requester.getEmail().equalsIgnoreCase(nominee.getNomineeEmail());
+        if (!isDesignatedNominee || nominee.getStatus() != NomineeStatus.VERIFIED) {
+            throw new BadRequestException("Not authorized to access this emergency handover.");
+        }
+        if (req.getStatus() != HandoverStatus.APPROVED) {
+            throw new BadRequestException("Emergency handover is not unlocked yet (status: " + req.getStatus() + ").");
+        }
+
+        return new AuthorizedHandoverContext(req, nominee);
+    }
+
+    private Map<UUID, String> loadCategoryNameMap(UUID vaultId) {
+        if (vaultId == null) return Map.of();
+        return categoryRepository.findByVaultIdOrderByIsSystemDescNameAsc(vaultId).stream()
+                .collect(Collectors.toMap(VaultCategory::getId, VaultCategory::getName));
+    }
+
+    private List<String> resolveCategoryNames(List<UUID> catIds, Map<UUID, String> namesMap) {
+        return catIds.stream()
+                .map(id -> namesMap.getOrDefault(id, "Vault Category"))
+                .toList();
+    }
+
+    private int normalizeDelayHours(Integer hours) {
+        if (hours == null) return 48;
+        if (hours == 24 || hours == 48 || hours == 72) return hours;
+        throw new BadRequestException("Challenge delay must be 24, 48, or 72 hours.");
+    }
+
+    private HandoverRequestDto mapHandoverDto(
+            EmergencyHandoverRequest req,
+            TrustedNominee link,
+            String ownerName,
+            List<String> categoryNames
+    ) {
+        return new HandoverRequestDto(
+                req.getId(),
+                req.getNomineeLinkId(),
+                link.getNomineeName(),
+                link.getNomineeEmail(),
+                ownerName,
+                req.getReason(),
+                req.getStatus().name(),
+                req.getRequestedAt(),
+                req.getReleaseAt(),
+                req.getResolvedAt(),
+                categoryNames
+        );
+    }
+
+    private record AuthorizedHandoverContext(EmergencyHandoverRequest request, TrustedNominee nominee) {}
+}

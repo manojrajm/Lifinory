@@ -405,15 +405,6 @@ export default function LoginScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Pre-filled Info Pill */}
-            <View style={styles.demoCard}>
-              <Ionicons name="information-circle-outline" size={16} color="#38BDF8" />
-              <Text style={styles.demoText}>
-                Pre-filled with registered account:{' '}
-                <Text style={styles.demoEmail}>manojemorite@gmail.com</Text>
-              </Text>
-            </View>
-
             {/* Vibrant Gradient Primary CTA Button */}
             <TouchableOpacity
               style={[styles.submitButtonWrapper, loading && styles.submitButtonDisabled]}
@@ -433,6 +424,26 @@ export default function LoginScreen() {
                   <Text style={styles.submitButtonText}>ACCESS VAULT</Text>
                 )}
               </LinearGradient>
+            </TouchableOpacity>
+
+            {/* Create New Account CTA */}
+            <TouchableOpacity
+              style={styles.createAccountCard}
+              onPress={() =>
+                router.push({
+                  pathname: '/register',
+                  params: email.trim() && email.trim() !== 'manojemorite@gmail.com'
+                    ? { email: email.trim() }
+                    : {},
+                })
+              }
+              activeOpacity={0.82}
+            >
+              <Ionicons name="person-add-outline" size={16} color="#38BDF8" />
+              <Text style={styles.demoText}>
+                New to LiFNORY?{' '}
+                <Text style={styles.demoEmail}>Create New Account →</Text>
+              </Text>
             </TouchableOpacity>
 
             {/* Realistic Micro-Animated Biometric Quick Unlock */}
@@ -658,6 +669,19 @@ const styles = StyleSheet.create({
   },
   eyeButton: {
     padding: 6,
+  },
+  createAccountCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(6, 22, 50, 0.72)',
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    borderRadius: 13,
+    marginTop: 14,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
   },
   demoCard: {
     flexDirection: 'row',

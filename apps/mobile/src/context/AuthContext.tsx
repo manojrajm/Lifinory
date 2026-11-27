@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { api, LoginResponse, UserProfile } from '../services/api';
+import { api, LoginResponse, RegisterPayload, UserProfile } from '../services/api';
 import { biometricService, BiometricCapability } from '../services/biometricService';
 import { syncLocalReminderNotifications } from '../services/notificationService';
 
@@ -21,6 +21,7 @@ interface AuthContextType {
   docLockTimeoutSeconds: number;
   urgentReminderCount: number;
   login: (email: string, password: string) => Promise<LoginOutcome>;
+  registerAndLogin: (payload: RegisterPayload) => Promise<void>;
   completeTwoFactorLogin: (challengeToken: string, code: string, email: string) => Promise<void>;
   loginWithBiometrics: () => Promise<boolean>;
   setBiometricsPreference: (enabled: boolean) => Promise<boolean>;
@@ -49,6 +50,7 @@ const AuthContext = createContext<AuthContextType>({
   docLockTimeoutSeconds: 300,
   urgentReminderCount: 0,
   login: async () => ({ mfaRequired: false }),
+  registerAndLogin: async () => {},
   completeTwoFactorLogin: async () => {},
   loginWithBiometrics: async () => false,
   setBiometricsPreference: async () => false,
@@ -188,6 +190,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const registerAndLogin = async (payload: RegisterPayload): Promise<void> => {
+    setIsLoading(true);
+    try {
+      await api.register({
+        fullName: payload.fullName.trim(),
+        email: payload.email.trim().toLowerCase(),
+        password: payload.password,
+        phone: payload.phone?.trim() ? payload.phone.trim() : undefined,
+      });
+      const authRes = await api.login(payload.email.trim().toLowerCase(), payload.password);
+      await finalizeAuthenticatedSession(authRes, payload.email);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const completeTwoFactorLogin = async (
     challengeToken: string,
     code: string,
@@ -294,6 +312,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         docLockTimeoutSeconds,
         urgentReminderCount,
         login,
+        registerAndLogin,
         completeTwoFactorLogin,
         loginWithBiometrics,
         setBiometricsPreference,

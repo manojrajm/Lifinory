@@ -24,10 +24,16 @@ interface ShareSecurityModalProps {
   biometricCapability: BiometricCapability;
   onCancel: () => void;
   onVerified: () => void;
+  badgeText?: string;
+  headingText?: string;
+  subheadingText?: string;
+  actionButtonLabel?: string;
+  actionIconName?: keyof typeof Ionicons.glyphMap;
 }
 
 /**
- * Step-up identity verification gate required before sharing or exporting a vault document.
+ * Step-up identity verification gate required before sensitive vault actions
+ * (sharing documents, nominating trusted contacts, or approving emergency handover).
  * Supports Face ID / Fingerprint biometrics and Master Password verification.
  */
 export function ShareSecurityModal({
@@ -37,6 +43,11 @@ export function ShareSecurityModal({
   biometricCapability,
   onCancel,
   onVerified,
+  badgeText = 'SHARE SECURITY GUARD',
+  headingText = 'Verify Identity to Share',
+  subheadingText,
+  actionButtonLabel = 'Authorize Share',
+  actionIconName = 'share-social-outline',
 }: ShareSecurityModalProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -167,13 +178,17 @@ export function ShareSecurityModal({
 
             <View style={styles.guardBadge}>
               <Ionicons name="shield-checkmark" size={12} color="#38BDF8" />
-              <Text style={styles.guardBadgeText}>SHARE SECURITY GUARD</Text>
+              <Text style={styles.guardBadgeText}>{badgeText}</Text>
             </View>
 
-            <Text style={styles.heading}>Verify Identity to Share</Text>
+            <Text style={styles.heading}>{headingText}</Text>
             <Text style={styles.subheading} numberOfLines={2}>
-              Confirm ownership before exporting{' '}
-              <Text style={styles.docHighlight}>"{documentTitle}"</Text> outside Lifnory.
+              {subheadingText || (
+                <>
+                  Confirm ownership before exporting{' '}
+                  <Text style={styles.docHighlight}>"{documentTitle}"</Text> outside Lifnory.
+                </>
+              )}
             </Text>
 
             {errorMsg ? (
@@ -281,8 +296,8 @@ export function ShareSecurityModal({
                     <ActivityIndicator size="small" color="#FFFFFF" />
                   ) : (
                     <>
-                      <Ionicons name="share-social-outline" size={17} color="#FFFFFF" />
-                      <Text style={styles.confirmText}>Authorize Share</Text>
+                      <Ionicons name={actionIconName} size={17} color="#FFFFFF" />
+                      <Text style={styles.confirmText}>{actionButtonLabel}</Text>
                     </>
                   )}
                 </LinearGradient>

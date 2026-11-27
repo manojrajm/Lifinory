@@ -120,6 +120,22 @@ export interface DownloadAuthorization {
   expiresAt: string;
 }
 
+export interface RegisterPayload {
+  fullName: string;
+  email: string;
+  password: string;
+  phone?: string;
+}
+
+export interface RegisterResponse {
+  userId: string;
+  email: string;
+  fullName: string;
+  status: string;
+  vaultId: string;
+  message: string;
+}
+
 export interface LoginResponse {
   accessToken?: string | null;
   tokenType: string;
@@ -215,6 +231,81 @@ export interface CreateReminderPayload {
   alertMinute?: number;
 }
 
+export interface HandoverRequestInfo {
+  id: string;
+  nomineeLinkId: string;
+  nomineeName: string;
+  nomineeEmail: string;
+  ownerName: string;
+  reason: string;
+  status: 'COUNTDOWN' | 'REJECTED' | 'APPROVED' | 'REVOKED';
+  requestedAt: string;
+  releaseAt: string;
+  resolvedAt?: string | null;
+  allowedCategoryNames: string[];
+}
+
+export interface TrustedNomineeItem {
+  id: string;
+  nomineeName: string;
+  nomineeEmail: string;
+  relationship: string;
+  delayHours: number;
+  status: 'PENDING' | 'VERIFIED' | 'REVOKED';
+  inviteToken: string;
+  allowedCategoryIds: string[];
+  allowedCategoryNames: string[];
+  latestHandover?: HandoverRequestInfo | null;
+  createdAt: string;
+}
+
+export interface NominationItem {
+  id: string;
+  ownerName: string;
+  ownerEmail: string;
+  relationship: string;
+  delayHours: number;
+  status: 'PENDING' | 'VERIFIED' | 'REVOKED';
+  allowedCategoryNames: string[];
+  latestHandover?: HandoverRequestInfo | null;
+  createdAt: string;
+}
+
+export interface CircleOverviewResponse {
+  myNominees: TrustedNomineeItem[];
+  incomingAlerts: HandoverRequestInfo[];
+  myNominations: NominationItem[];
+  verifiedNomineeCount: number;
+  activeChallengeCount: number;
+}
+
+export interface CreateNomineePayload {
+  nomineeName: string;
+  nomineeEmail: string;
+  relationship: string;
+  allowedCategoryIds: string[];
+  delayHours: number;
+}
+
+export interface UpdateNomineePayload {
+  relationship?: string;
+  allowedCategoryIds: string[];
+  delayHours?: number;
+}
+
+export interface HandoverDocumentItem {
+  id: string;
+  categoryId: string;
+  categoryName: string;
+  displayName: string;
+  documentType: string;
+  expiryDate?: string;
+  sizeBytes: number;
+  originalFilename?: string;
+  contentType?: string;
+  createdAt: string;
+}
+
 /**
  * Formats byte count into a human-readable string (e.g., "1.4 MB", "420 KB").
  */
@@ -264,6 +355,13 @@ async function uploadViaXhr(
 }
 
 export const api = {
+  async register(payload: RegisterPayload): Promise<RegisterResponse> {
+    return jsonRequest<RegisterResponse>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   async login(email: string, password: string): Promise<LoginResponse> {
     const res = await fetch(`${API_BASE_URL}/auth/login`, {
       method: 'POST',
@@ -686,6 +784,103 @@ export const api = {
       token,
       body: JSON.stringify({ newExpiryDate }),
     });
+  },
+
+  async getCircleOverview(token: string): Promise<CircleOverviewResponse> {
+    return jsonRequest<CircleOverviewResponse>('/circle/overview', {
+      method: 'GET',
+      token,
+    });
+  },
+
+  async addTrustedNominee(
+    token: string,
+    payload: CreateNomineePayload
+  ): Promise<TrustedNomineeItem> {
+    return jsonRequest<TrustedNomineeItem>('/circle/nominees', {
+      method: 'POST',
+      token,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async updateTrustedNominee(
+    token: string,
+    nomineeId: string,
+    payload: UpdateNomineePayload
+  ): Promise<void> {
+    await jsonRequest<{ message: string }>(`/circle/nominees/${nomineeId}`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async revokeTrustedNominee(token: string, nomineeId: string): Promise<void> {
+    const res = await fetch(`${API_BASE_URL}/circle/nominees/${nomineeId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new Error('Failed to remove nominee.');
+    }
+  },
+
+  async acceptCircleNomination(token: string, nomineeId: string): Promise<void> {
+    await jsonRequest<{ message: string }>(`/circle/nominations/${nomineeId}/accept`, {
+      method: 'POST',
+      token,
+    });
+  },
+
+  async requestEmergencyHandover(
+    token: string,
+    nomineeLinkId: string,
+    reason: string
+  ): Promise<HandoverRequestInfo> {
+    return jsonRequest<HandoverRequestInfo>('/circle/handovers/request', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ nomineeLinkId, reason }),
+    });
+  },
+
+  async rejectEmergencyHandover(token: string, handoverId: string): Promise<void> {
+    await jsonRequest<{ message: string }>(`/circle/handovers/${handoverId}/reject`, {
+      method: 'POST',
+      token,
+    });
+  },
+
+  async approveEmergencyHandover(token: string, handoverId: string): Promise<void> {
+    await jsonRequest<{ message: string }>(`/circle/handovers/${handoverId}/approve`, {
+      method: 'POST',
+      token,
+    });
+  },
+
+  async listHandoverDocuments(
+    token: string,
+    handoverId: string
+  ): Promise<HandoverDocumentItem[]> {
+    return jsonRequest<HandoverDocumentItem[]>(`/circle/handovers/${handoverId}/documents`, {
+      method: 'GET',
+      token,
+    });
+  },
+
+  async getHandoverDocumentDownloadUrl(
+    token: string,
+    handoverId: string,
+    documentId: string
+  ): Promise<DownloadAuthorization> {
+    return jsonRequest<DownloadAuthorization>(
+      `/circle/handovers/${handoverId}/documents/${documentId}/download-url`,
+      {
+        method: 'GET',
+        token,
+      }
+    );
   },
 };
 
