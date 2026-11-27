@@ -2,7 +2,7 @@
   <img src="./Logooo.png" alt="LiFNORY Logo" width="132" />
 </p>
 
-<h1 align="center">LiFNORY — Personal Life Management &amp; Sovereign Digital Vault</h1>
+<h1 align="center">LiFNORY </h1>
 
 <p align="center">
   <strong>"Your Life. Securely in One Place."</strong>
