@@ -544,6 +544,36 @@ export default function ProfileScreen() {
           <Ionicons name="chevron-forward" size={16} color="#64748B" />
         </TouchableOpacity>
 
+        <TouchableOpacity
+          style={styles.settingItem}
+          onPress={() => router.push('/security/shares')}
+          activeOpacity={0.75}
+        >
+          <View style={[styles.iconBadge, styles.iconBadgeActive]}>
+            <Ionicons name="link-outline" size={19} color="#38BDF8" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.settingTitle}>Active Secure Shares</Text>
+            <Text style={styles.settingSubtitle}>Track expiring share links or revoke now</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color="#64748B" />
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.settingItem}
+          onPress={() => router.push('/security/audit')}
+          activeOpacity={0.75}
+        >
+          <View style={[styles.iconBadge, styles.iconBadgeGreen]}>
+            <Ionicons name="pulse-outline" size={19} color="#4ADE80" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.settingTitle}>Security & Audit Activity</Text>
+            <Text style={styles.settingSubtitle}>View share opens, handovers & logins</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color="#64748B" />
+        </TouchableOpacity>
+
         <View style={styles.storageBlock}>
           <View style={styles.storageTopRow}>
             <Text style={styles.settingTitle}>Private S3 Vault Storage</Text>

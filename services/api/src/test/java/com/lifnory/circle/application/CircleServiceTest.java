@@ -1,5 +1,6 @@
 package com.lifnory.circle.application;
 
+import com.lifnory.audit.application.AuditLogService;
 import com.lifnory.circle.domain.EmergencyHandoverRequest;
 import com.lifnory.circle.domain.HandoverStatus;
 import com.lifnory.circle.domain.NomineeStatus;
@@ -46,6 +47,7 @@ class CircleServiceTest {
     @Mock private DocumentVersionRepository documentVersionRepository;
     @Mock private ObjectStorage objectStorage;
     @Mock private EmailService emailService;
+    @Mock private AuditLogService auditLogService;
 
     @InjectMocks
     private CircleService circleService;

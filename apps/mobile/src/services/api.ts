@@ -367,6 +367,46 @@ async function uploadViaXhr(
   });
 }
 
+export interface CreateShareLinkPayload {
+  documentId: string;
+  recipientLabel: string;
+  expiryHours: number;
+  allowDownload: boolean;
+  pin?: string;
+  singleView: boolean;
+}
+
+export interface ShareLinkItem {
+  id: string;
+  documentId: string;
+  documentTitle: string;
+  documentType: string;
+  contentType: string;
+  shareToken: string;
+  shareUrl: string;
+  recipientLabel: string;
+  allowDownload: boolean;
+  pinProtected: boolean;
+  maxViews?: number | null;
+  viewCount: number;
+  effectiveStatus: 'ACTIVE' | 'REVOKED' | 'EXPIRED' | 'EXHAUSTED';
+  expiresAt: string;
+  revokedAt?: string | null;
+  lastAccessedAt?: string | null;
+  createdAt: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  category: 'AUTH' | 'VAULT' | 'SHARE' | 'CIRCLE' | 'SECURITY';
+  action: string;
+  summary: string;
+  actorLabel?: string | null;
+  resourceId?: string | null;
+  ipAddress?: string | null;
+  createdAt: string;
+}
+
 export const api = {
   async register(payload: RegisterPayload): Promise<RegisterResponse> {
     return jsonRequest<RegisterResponse>('/auth/register', {
@@ -906,6 +946,39 @@ export const api = {
         token,
       }
     );
+  },
+
+  async createShareLink(
+    token: string,
+    payload: CreateShareLinkPayload
+  ): Promise<ShareLinkItem> {
+    return jsonRequest<ShareLinkItem>('/shares', {
+      method: 'POST',
+      token,
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async listShares(token: string): Promise<ShareLinkItem[]> {
+    return jsonRequest<ShareLinkItem[]>('/shares', {
+      method: 'GET',
+      token,
+    });
+  },
+
+  async revokeShareLink(token: string, shareId: string): Promise<ShareLinkItem> {
+    return jsonRequest<ShareLinkItem>(`/shares/${shareId}/revoke`, {
+      method: 'POST',
+      token,
+    });
+  },
+
+  async listAuditLogs(token: string, category?: string): Promise<AuditLogItem[]> {
+    const query = category && category !== 'ALL' ? `?category=${encodeURIComponent(category)}` : '';
+    return jsonRequest<AuditLogItem[]>(`/security/audit${query}`, {
+      method: 'GET',
+      token,
+    });
   },
 };
 

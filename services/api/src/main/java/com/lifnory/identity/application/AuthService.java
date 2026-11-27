@@ -1,5 +1,7 @@
 package com.lifnory.identity.application;
 
+import com.lifnory.audit.application.AuditLogService;
+import com.lifnory.audit.domain.AuditCategory;
 import com.lifnory.identity.domain.User;
 import com.lifnory.identity.domain.UserSession;
 import com.lifnory.identity.domain.UserStatus;
@@ -33,6 +35,7 @@ public class AuthService {
     private final JwtService jwtService;
     private final SessionService sessionService;
     private final SecurityRecoveryService securityRecoveryService;
+    private final AuditLogService auditLogService;
 
     @Transactional
     public LoginResponse login(LoginRequest request, String clientIp, String userAgent) {
@@ -96,6 +99,15 @@ public class AuthService {
         );
         String token = jwtService.generateToken(user.getId(), user.getEmail(), vaultId, session.getId());
         log.info("User {} logged in with session {}", user.getEmail(), session.getId());
+        auditLogService.record(
+                user.getId(),
+                AuditCategory.AUTH,
+                "LOGIN_SUCCESS",
+                "Signed in to sovereign vault",
+                userAgent != null && !userAgent.isBlank() ? userAgent : "Mobile/Web Client",
+                session.getId(),
+                clientIp
+        );
 
         return LoginResponse.builder()
                 .accessToken(token)

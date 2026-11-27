@@ -59,6 +59,8 @@ public class SecurityConfig {
             // Route authorization rules
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/api/v1/auth/**").permitAll()
+                .requestMatchers("/api/v1/public/shares/**").permitAll()
+                .requestMatchers("/share/**").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                 .anyRequest().authenticated()
             )

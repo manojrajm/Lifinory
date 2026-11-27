@@ -1,5 +1,7 @@
 package com.lifnory.vault.application;
 
+import com.lifnory.audit.application.AuditLogService;
+import com.lifnory.audit.domain.AuditCategory;
 import com.lifnory.shared.storage.DownloadAuthorization;
 import com.lifnory.shared.storage.ObjectStorage;
 import com.lifnory.shared.storage.StoredObjectHead;
@@ -29,17 +31,20 @@ public class DocumentService {
     private final DocumentVersionRepository documentVersionRepository;
     private final VaultCategoryRepository vaultCategoryRepository;
     private final ObjectStorage objectStorage;
+    private final AuditLogService auditLogService;
 
     public DocumentService(
             DocumentRepository documentRepository,
             DocumentVersionRepository documentVersionRepository,
             VaultCategoryRepository vaultCategoryRepository,
-            ObjectStorage objectStorage
+            ObjectStorage objectStorage,
+            AuditLogService auditLogService
     ) {
         this.documentRepository = documentRepository;
         this.documentVersionRepository = documentVersionRepository;
         this.vaultCategoryRepository = vaultCategoryRepository;
         this.objectStorage = objectStorage;
+        this.auditLogService = auditLogService;
     }
 
     /**
@@ -142,6 +147,15 @@ public class DocumentService {
         doc = documentRepository.save(doc);
 
         log.info("Document verified & activated successfully. Document ID: {}", doc.getId());
+        auditLogService.record(
+                userId,
+                AuditCategory.VAULT,
+                "DOCUMENT_UPLOADED",
+                "Uploaded " + doc.getDisplayName(),
+                null,
+                doc.getId(),
+                null
+        );
 
         return mapToResponse(doc, version);
     }
@@ -198,6 +212,15 @@ public class DocumentService {
             });
         }
         log.info("Deleted document {} from vault {}", documentId, vaultId);
+        auditLogService.record(
+                userId,
+                AuditCategory.VAULT,
+                "DOCUMENT_DELETED",
+                "Deleted " + doc.getDisplayName(),
+                null,
+                doc.getId(),
+                null
+        );
     }
 
     @Transactional(readOnly = true)

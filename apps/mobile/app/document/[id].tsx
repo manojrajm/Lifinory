@@ -22,6 +22,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import { biometricService } from '../../src/services/biometricService';
 import { ShareSecurityModal } from '../../src/components/ShareSecurityModal';
+import { CreateShareModal } from '../../src/components/CreateShareModal';
 import {
   api,
   DocumentDetailResponse,
@@ -104,6 +105,8 @@ export default function DocumentViewerScreen() {
   const [deleting, setDeleting] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [shareAuthVisible, setShareAuthVisible] = useState(false);
+  const [pendingShareMode, setPendingShareMode] = useState<'LINK' | 'FILE'>('LINK');
+  const [createShareOpen, setCreateShareOpen] = useState(false);
 
   const lockNow = useCallback(() => {
     setIsUnlocked(false);
@@ -300,7 +303,23 @@ export default function DocumentViewerScreen() {
 
   const handleShareOrSave = () => {
     if (!downloadUrl || !doc) return;
-    setShareAuthVisible(true);
+    Alert.alert('Share Document', `Choose how to share "${doc.displayName}":`, [
+      {
+        text: 'Time-Limited Share Link (Recommended)',
+        onPress: () => {
+          setPendingShareMode('LINK');
+          setShareAuthVisible(true);
+        },
+      },
+      {
+        text: 'Save / Export Raw File',
+        onPress: () => {
+          setPendingShareMode('FILE');
+          setShareAuthVisible(true);
+        },
+      },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const handleDelete = () => {
@@ -688,9 +707,24 @@ export default function DocumentViewerScreen() {
         onCancel={() => setShareAuthVisible(false)}
         onVerified={() => {
           setShareAuthVisible(false);
-          executeShareOrSave();
+          if (pendingShareMode === 'LINK') {
+            setCreateShareOpen(true);
+          } else {
+            executeShareOrSave();
+          }
         }}
       />
+
+      {doc ? (
+        <CreateShareModal
+          visible={createShareOpen}
+          token={token}
+          documentId={doc.id}
+          documentTitle={doc.displayName}
+          onClose={() => setCreateShareOpen(false)}
+          onOpenManageShares={() => router.push('/security/shares')}
+        />
+      ) : null}
     </View>
   );
 }

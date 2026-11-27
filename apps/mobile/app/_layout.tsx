@@ -75,6 +75,8 @@ export default function RootLayout() {
               <BlankStack.Screen name="security/recovery" options={slideFromRightOptions} />
               <BlankStack.Screen name="security/two-factor" options={slideFromRightOptions} />
               <BlankStack.Screen name="security/sessions" options={slideFromRightOptions} />
+              <BlankStack.Screen name="security/shares" options={slideFromRightOptions} />
+              <BlankStack.Screen name="security/audit" options={slideFromRightOptions} />
               <BlankStack.Screen name="+not-found" options={fadeScreenOptions} />
             </BlankStack>
           </AuthProvider>

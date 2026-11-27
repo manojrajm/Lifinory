@@ -1,5 +1,7 @@
 package com.lifnory.circle.application;
 
+import com.lifnory.audit.application.AuditLogService;
+import com.lifnory.audit.domain.AuditCategory;
 import com.lifnory.circle.domain.EmergencyHandoverRequest;
 import com.lifnory.circle.domain.HandoverStatus;
 import com.lifnory.circle.domain.NomineeStatus;
@@ -48,6 +50,7 @@ public class CircleService {
     private final DocumentVersionRepository documentVersionRepository;
     private final ObjectStorage objectStorage;
     private final EmailService emailService;
+    private final AuditLogService auditLogService;
 
     @Transactional(readOnly = true)
     public List<MatchedContactDto> matchContacts(UUID currentUserId, ContactMatchRequest request) {
@@ -281,6 +284,15 @@ public class CircleService {
 
         TrustedNominee saved = nomineeRepository.save(entity);
         List<String> catNames = resolveCategoryNames(validCatIds, catNamesMap);
+        auditLogService.record(
+                ownerUserId,
+                AuditCategory.CIRCLE,
+                "NOMINEE_ADDED",
+                "Added " + saved.getNomineeName() + " (" + saved.getRelationship() + ") to Trusted Circle",
+                saved.getNomineeName(),
+                saved.getId(),
+                null
+        );
 
         if (normalizedEmail != null) {
             emailService.sendSecurityAlertAsync(
@@ -408,6 +420,15 @@ public class CircleService {
         List<String> catNames = resolveCategoryNames(link.parsedAllowedCategoryIds(), catNamesMap);
 
         if (owner != null) {
+            auditLogService.record(
+                    owner.getId(),
+                    AuditCategory.CIRCLE,
+                    "HANDOVER_REQUESTED",
+                    link.getNomineeName() + " requested emergency access (" + link.getDelayHours() + "h challenge)",
+                    link.getNomineeName(),
+                    saved.getId(),
+                    null
+            );
             emailService.sendSecurityAlertAsync(
                     owner.getEmail(),
                     owner.getFullName(),
@@ -441,6 +462,15 @@ public class CircleService {
         req.setResolvedAt(Instant.now());
         req.setResolvedByUserId(ownerUserId);
         handoverRepository.save(req);
+        auditLogService.record(
+                ownerUserId,
+                AuditCategory.CIRCLE,
+                "HANDOVER_REJECTED",
+                "Owner denied & locked emergency handover request",
+                null,
+                req.getId(),
+                null
+        );
 
         nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
             if (link.getNomineeEmail() != null) {
@@ -469,6 +499,15 @@ public class CircleService {
         req.setResolvedAt(Instant.now());
         req.setResolvedByUserId(ownerUserId);
         handoverRepository.save(req);
+        auditLogService.record(
+                ownerUserId,
+                AuditCategory.CIRCLE,
+                "HANDOVER_APPROVED",
+                "Owner approved & unlocked emergency handover access",
+                null,
+                req.getId(),
+                null
+        );
 
         nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
             if (link.getNomineeEmail() != null) {
