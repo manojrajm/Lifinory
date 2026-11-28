@@ -4,13 +4,13 @@
     "slug": "lifnory-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/Logoicon.png",
+    "icon": "./assets/app-icon.png",
     "scheme": "lifnory",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#040914",
     "newArchEnabled": false,
     "splash": {
-      "image": "./assets/Logoicon.png",
+      "image": "./assets/splash-icon.png",
       "resizeMode": "contain",
       "backgroundColor": "#040914"
     },
@@ -22,14 +22,20 @@
       "package": "com.lifnory.app",
       "backgroundColor": "#040914",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/Logoicon.png",
-        "backgroundColor": "#040914"
-      }
+        "foregroundImage": "./assets/adaptive-icon-foreground.png",
+        "backgroundImage": "./assets/adaptive-icon-background.png",
+        "monochromeImage": "./assets/adaptive-icon-monochrome.png",
+        "backgroundColor": "#021B4C"
+      },
+      "permissions": [
+        "android.permission.READ_CONTACTS",
+        "android.permission.WRITE_CONTACTS"
+      ]
     },
     "web": {
       "bundler": "metro",
       "output": "static",
-      "favicon": "./assets/Logoicon.png"
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-router",
@@ -38,11 +44,31 @@
       "expo-sharing",
       "@react-native-community/datetimepicker",
       [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "largeIcon": "./assets/notification-large-icon.png",
+          "color": "#0E4DA4",
+          "defaultChannel": "lifnory-expiry-alerts"
+        }
+      ],
+      [
         "expo-contacts",
         {
           "contactsPermission": "Allow LiFNORY to access your contacts to quickly add family nominees to your Trusted Circle."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "15a36665-083f-4e08-a624-254ac032014a"
+      }
+    },
+    "owner": "manojmr"
   }
 }

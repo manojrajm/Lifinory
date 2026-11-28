@@ -17,7 +17,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://REPLACE_WITH_YOUR_CLOUD_API_DOMAIN/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://lifnory-mr.duckdns.org/api/v1"
       }
     },
     "production": {
@@ -25,7 +25,7 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://REPLACE_WITH_YOUR_CLOUD_API_DOMAIN/api/v1"
+        "EXPO_PUBLIC_API_URL": "https://lifnory-mr.duckdns.org/api/v1"
       }
     }
   }
