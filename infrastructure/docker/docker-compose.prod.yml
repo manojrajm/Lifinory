@@ -1,0 +1,24 @@
+# ==============================================================================
+# LiFNORY Production Stack on AWS EC2 Free Tier (t2.micro / t3.micro)
+# Runs only the lightweight runtime container; PostgreSQL lives on AWS RDS
+# and Vault objects live on private AWS S3.
+# ==============================================================================
+services:
+  lifnory-api:
+    image: ${LIFNORY_API_IMAGE:-ghcr.io/manojrajm/lifnory-api:latest}
+    container_name: lifnory-api
+    restart: unless-stopped
+    env_file:
+      - /opt/lifnory/.env.prod
+    ports:
+      # Bind only to loopback so external traffic enters strictly via Nginx HTTPS (443)
+      - "127.0.0.1:8085:8085"
+    environment:
+      JAVA_OPTS: "-Xms160m -Xmx420m -XX:+UseSerialGC"
+    mem_limit: 600m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8085/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 35s

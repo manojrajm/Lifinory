@@ -1,0 +1,106 @@
+name: LiFNORY CI/CD Pipeline
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  backend-ci:
+    name: Backend Unit & Security Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run Backend Unit Tests
+        working-directory: services/api
+        run: ./mvnw -B test -Dtest=CircleServiceTest,EmailServiceTest,SharingServiceTest
+
+  mobile-ci:
+    name: Mobile TypeScript Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+
+      - name: Install Dependencies & Run tsc
+        working-directory: apps/mobile
+        run: npm ci && npx tsc --noEmit
+
+  build-and-deploy:
+    name: Build API Container & Deploy to AWS EC2
+    needs: [backend-ci, mobile-ci]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set lowercased GHCR image name
+        id: meta
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/${OWNER}/lifnory-api" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push API Docker image (-DskipTests package)
+        uses: docker/build-push-action@v6
+        with:
+          context: services/api
+          file: services/api/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:latest
+            ${{ steps.meta.outputs.image }}:${{ github.sha }}
+
+      - name: Deploy to AWS EC2 via SSH (when EC2 secrets are configured)
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          IMAGE_NAME: ${{ steps.meta.outputs.image }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: |
+          if [ -z "$EC2_HOST" ] || [ -z "$EC2_SSH_KEY" ]; then
+            echo "EC2_HOST or EC2_SSH_KEY secret is not configured yet. Skipping SSH deployment."
+            exit 0
+          fi
+
+          USER_NAME="${EC2_USER:-ubuntu}"
+          mkdir -p ~/.ssh
+          echo "$EC2_SSH_KEY" > ~/.ssh/ec2_key
+          chmod 600 ~/.ssh/ec2_key
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+          scp -i ~/.ssh/ec2_key infrastructure/docker/docker-compose.prod.yml "${USER_NAME}@${EC2_HOST}:/opt/lifnory/docker-compose.yml"
+          ssh -i ~/.ssh/ec2_key "${USER_NAME}@${EC2_HOST}" << EOF
+            set -e
+            echo "${GHCR_TOKEN}" | docker login ghcr.io -u "${GHCR_ACTOR}" --password-stdin
+            cd /opt/lifnory
+            export LIFNORY_API_IMAGE="${IMAGE_NAME}:latest"
+            docker compose pull lifnory-api
+            docker compose up -d
+            docker image prune -f
+          EOF
