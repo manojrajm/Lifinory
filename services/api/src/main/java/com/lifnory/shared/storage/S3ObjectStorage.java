@@ -142,7 +142,7 @@ public class S3ObjectStorage implements ObjectStorage {
         PresignedPutObjectRequest presigned = resolvePresigner(publicEndpointOverride)
                 .presignPutObject(presignRequest);
 
-        Map<String, String> headers = new HashMap<>();
+        Map<String, String> headers = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         presigned.httpRequest().headers().forEach((name, values) -> {
             if (!"host".equalsIgnoreCase(name) && values != null && !values.isEmpty()) {
                 headers.put(name, String.join(",", values));

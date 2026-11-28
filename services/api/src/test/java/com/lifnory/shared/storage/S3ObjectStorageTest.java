@@ -59,7 +59,7 @@ class S3ObjectStorageTest {
                     false
             );
 
-            ObjectStorage.UploadAuthorization auth = storage.createUploadAuthorization(
+            UploadAuthorization auth = storage.createUploadAuthorization(
                     "vaults/v1/doc.pdf",
                     "application/pdf",
                     1024L,
@@ -102,7 +102,7 @@ class S3ObjectStorageTest {
                     true
             );
 
-            ObjectStorage.UploadAuthorization auth = storage.createUploadAuthorization(
+            UploadAuthorization auth = storage.createUploadAuthorization(
                     "avatars/u1/pic.jpg",
                     "image/jpeg",
                     512L,
