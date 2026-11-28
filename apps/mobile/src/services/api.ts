@@ -335,6 +335,22 @@ export function formatBytes(bytes: number): string {
   return `${i === 0 ? value : value.toFixed(1)} ${units[i]}`;
 }
 
+function formatS3UploadError(status: number, responseBody?: string | null): string {
+  const body = responseBody?.trim() || '';
+  const codeMatch = body.match(/<Code>([^<]+)<\/Code>/i);
+  const msgMatch = body.match(/<Message>([^<]+)<\/Message>/i);
+  const awsCode = codeMatch?.[1]?.trim();
+  const awsMessage = msgMatch?.[1]?.trim();
+
+  if (awsCode && awsMessage) {
+    return `Direct S3 upload failed with HTTP ${status} (${awsCode}): ${awsMessage}`;
+  }
+  if (awsCode) {
+    return `Direct S3 upload failed with HTTP ${status} (${awsCode})`;
+  }
+  return `Direct S3 upload failed with HTTP ${status}`;
+}
+
 async function uploadViaXhr(
   uploadUrl: string,
   fileUri: string,
@@ -363,7 +379,7 @@ async function uploadViaXhr(
         onProgress?.(100);
         resolve();
       } else {
-        reject(new Error(`Direct S3 upload failed with HTTP ${xhr.status}`));
+        reject(new Error(formatS3UploadError(xhr.status, xhr.responseText)));
       }
     };
 
@@ -531,7 +547,7 @@ export const api = {
 
       const result = await task.uploadAsync();
       if (result.status < 200 || result.status >= 300) {
-        throw new Error(`Direct S3 upload failed with HTTP ${result.status}`);
+        throw new Error(formatS3UploadError(result.status, result.body));
       }
       onProgress?.(100);
     } catch (err: any) {

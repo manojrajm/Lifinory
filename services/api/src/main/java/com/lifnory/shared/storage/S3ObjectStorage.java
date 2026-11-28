@@ -59,13 +59,13 @@ public class S3ObjectStorage implements ObjectStorage {
     ) {
         this.s3Client = s3Client;
         this.defaultPresigner = s3Presigner;
-        this.bucketName = bucketName;
+        this.bucketName = bucketName != null ? bucketName.trim() : "";
         this.defaultPresignedExpirySeconds = defaultPresignedExpirySeconds;
-        this.internalEndpoint = internalEndpoint;
-        this.configuredPublicEndpoint = configuredPublicEndpoint;
-        this.region = region;
-        this.accessKey = accessKey;
-        this.secretKey = secretKey;
+        this.internalEndpoint = internalEndpoint != null ? internalEndpoint.trim() : "";
+        this.configuredPublicEndpoint = configuredPublicEndpoint != null ? configuredPublicEndpoint.trim() : "";
+        this.region = region != null ? region.trim() : "us-east-1";
+        this.accessKey = accessKey != null ? accessKey.trim() : "";
+        this.secretKey = secretKey != null ? secretKey.trim() : "";
         this.pathStyleAccess = pathStyleAccess;
     }
 
@@ -80,8 +80,11 @@ public class S3ObjectStorage implements ObjectStorage {
         if (configuredPublicEndpoint != null
                 && !configuredPublicEndpoint.isBlank()
                 && !isLocalEndpoint(configuredPublicEndpoint)) {
-            URI configuredUri = URI.create(configuredPublicEndpoint);
-            return presignerCache.computeIfAbsent(configuredUri, this::buildPresigner);
+            URI customUri = S3ObjectStorageConfig.resolveCustomEndpointOverride(configuredPublicEndpoint);
+            if (customUri == null) {
+                return defaultPresigner;
+            }
+            return presignerCache.computeIfAbsent(customUri, this::buildPresigner);
         }
 
         // In local dev (localhost/127.0.0.1 MinIO), sign against the caller's reachable LAN IP/host
@@ -128,7 +131,7 @@ public class S3ObjectStorage implements ObjectStorage {
                 .key(objectKey);
 
         if (contentType != null && !contentType.isBlank()) {
-            putRequestBuilder.contentType(contentType);
+            putRequestBuilder.contentType(contentType.trim());
         }
 
         PutObjectPresignRequest presignRequest = PutObjectPresignRequest.builder()
@@ -140,12 +143,17 @@ public class S3ObjectStorage implements ObjectStorage {
                 .presignPutObject(presignRequest);
 
         Map<String, String> headers = new HashMap<>();
-        if (contentType != null && !contentType.isBlank()) {
-            headers.put("Content-Type", contentType);
+        presigned.httpRequest().headers().forEach((name, values) -> {
+            if (!"host".equalsIgnoreCase(name) && values != null && !values.isEmpty()) {
+                headers.put(name, String.join(",", values));
+            }
+        });
+        if (!headers.containsKey("Content-Type") && contentType != null && !contentType.isBlank()) {
+            headers.put("Content-Type", contentType.trim());
         }
 
-        log.debug("Generated pre-signed upload URL {} for object key: {} (expires: {})",
-                presigned.url(), objectKey, expiresAt);
+        log.info("Presigned PUT URL issued for bucket='{}', host='{}', key='{}', signedHeaders={}",
+                bucketName, presigned.url().getHost(), objectKey, presigned.signedHeaders().keySet());
 
         return new UploadAuthorization(
                 objectKey,
