@@ -1,0 +1,18 @@
+# ==============================================================================
+# Optional Lightweight Grafana Cloud Agent for AWS EC2 t3.micro (1 GB RAM)
+# Uses ~50 MB RAM instead of running full Prometheus + Grafana on EC2.
+# ==============================================================================
+services:
+  grafana-alloy:
+    image: grafana/alloy:v1.5.1
+    container_name: lifnory-alloy
+    restart: unless-stopped
+    network_mode: host
+    mem_limit: 96m
+    command: ["run", "/etc/alloy/config.alloy", "--storage.path=/tmp/alloy"]
+    environment:
+      GRAFANA_CLOUD_PROM_URL: ${GRAFANA_CLOUD_PROM_URL}
+      GRAFANA_CLOUD_PROM_USER: ${GRAFANA_CLOUD_PROM_USER}
+      GRAFANA_CLOUD_API_KEY: ${GRAFANA_CLOUD_API_KEY}
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro

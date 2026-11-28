@@ -1,0 +1,52 @@
+# ==============================================================================
+# LiFNORY Local Observability Stack (Prometheus + Pre-Provisioned Grafana)
+# Run alongside local dev API:
+#   docker compose -f docker-compose.yml -f infrastructure/observability/docker-compose.observability.yml up -d
+# ==============================================================================
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: lifnory-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - lifnory-network
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    container_name: lifnory-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-lifnory_grafana_dev}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./infrastructure/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - lifnory-network
+
+networks:
+  lifnory-network:
+    name: lifnory-network
+    driver: bridge
+
+volumes:
+  prometheus_data:
+    name: lifnory_prometheus_data
+  grafana_data:
+    name: lifnory_grafana_data

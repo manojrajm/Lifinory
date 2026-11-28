@@ -277,7 +277,15 @@ Lifinory/
 │   │   ├── docker-compose.prod.yml            # Production EC2 runtime stack (GHCR image + 600m cap + healthcheck)
 │   │   ├── nginx/lifnory.conf                 # Nginx reverse proxy template for DuckDNS + Certbot HTTPS
 │   │   └── postgres/init.sql                  # Local Postgres bootstrap script
-│   ├── k8s/ / observability/ / terraform/     # Reserved future enterprise IaC & observability directories
+│   ├── observability/
+│   │   ├── prometheus/prometheus.yml          # Scrapes /actuator/prometheus every 15s
+│   │   ├── grafana/                           # Auto-provisioned Prometheus datasource & overview dashboard
+│   │   ├── alloy/config.alloy                 # Lightweight ~50 MB Grafana Cloud Free agent for EC2 t3.micro
+│   │   └── docker-compose.observability.yml   # Local Prometheus (:9090) + Grafana (:3000) stack
+│   ├── terraform/                             # AWS IaC (versions, security, s3_iam, rds, ec2, outputs)
+│   │   ├── README.md                          # Safe terraform import guide with prevent_destroy guardrails
+│   │   └── *.tf                               # EC2, RDS PostgreSQL 16, Private S3, IAM & Security Groups
+│   └── k8s/                                   # Reserved future Kubernetes manifests
 ├── architecture.md
 ├── docker-compose.yml                         # Local Dev Stack: PostgreSQL 16, Chainguard MinIO, Redis 7, Mailpit
 ├── .env.example
@@ -383,6 +391,22 @@ sudo certbot --nginx -d lifnory-mr.duckdns.org
 npx eas-cli build --platform android --profile preview
 ```
 
+### Option C — Local Grafana & Prometheus Observability (`:3000` / `:9090`)
+```bash
+# Start Prometheus + pre-provisioned Grafana alongside the local dev stack
+docker compose -f docker-compose.yml -f infrastructure/observability/docker-compose.observability.yml up -d
+# Open Grafana -> http://localhost:3000 (LiFNORY Sovereign Vault Overview dashboard)
+```
+
+### Option D — Terraform Safe Adoption (`infrastructure/terraform/`)
+```bash
+cd infrastructure/terraform
+cp terraform.tfvars.example terraform.tfvars
+terraform init
+# Import existing live AWS resources (see infrastructure/terraform/README.md), then verify zero drift:
+terraform plan
+```
+
 ---
 
 ## Verification, Testing & Security Posture
@@ -399,6 +423,7 @@ npx eas-cli build --platform android --profile preview
   * Server-side `UserPrincipal` authorization enforced across every document, reminder, share link, nominee grant, and handover action.
   * Hibernate `ddl-auto: validate` guarantees zero silent schema drift from Flyway `V1`–`V8`.
   * Pre-signed S3 URLs isolate private user files from both EC2 memory and public internet access; S3 error codes (`AccessDenied`, `SignatureDoesNotMatch`) are surfaced cleanly without exposing credentials.
+  * `/actuator/prometheus` is permitted internally for scraping and explicitly blocked (`403`) at Nginx on public HTTPS ingress.
 
 ---
 
@@ -411,4 +436,4 @@ npx eas-cli build --platform android --profile preview
 * [x] **Phase 4:** Unified Reminders, Document Expiry Renewals & Local Push Alerts (`expo-notifications`)
 * [x] **Phase 5:** Trusted Circle, On-Device SHA-256 Contact Matching, Time-Locked Emergency Handover FSM & PIN-Protected Public Share Links (`/share/{token}`)
 * [x] **Phase 6:** Production AWS Cloud (`EC2 t3.micro` + `RDS PostgreSQL 16` + `S3` + `IAM` + `Nginx/Certbot TLS`), Multi-Stage GHCR Containerization, GitHub Actions CI/CD & Expo EAS `.apk` Pipeline
-* [ ] **Phase 7:** Terraform Cloud IaC Modules & Prometheus / Grafana / Loki Observability Stack
+* [x] **Phase 7:** Terraform AWS IaC (`prevent_destroy` + `import` runbook) & Prometheus / Grafana / Grafana Alloy Observability Stack

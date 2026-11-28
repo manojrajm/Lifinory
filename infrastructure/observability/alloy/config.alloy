@@ -1,0 +1,22 @@
+// Lightweight Grafana Alloy configuration for AWS EC2 Free Tier (1 GB RAM).
+// Scrapes local Spring Boot Actuator on loopback and ships to Grafana Cloud Free Tier.
+
+prometheus.scrape "lifnory_api" {
+  targets = [{
+    __address__ = "127.0.0.1:8085",
+  }]
+  metrics_path    = "/actuator/prometheus"
+  scrape_interval = "30s"
+  forward_to      = [prometheus.remote_write.grafana_cloud.receiver]
+}
+
+prometheus.remote_write "grafana_cloud" {
+  endpoint {
+    url = sys.env("GRAFANA_CLOUD_PROM_URL")
+
+    basic_auth {
+      username = sys.env("GRAFANA_CLOUD_PROM_USER")
+      password = sys.env("GRAFANA_CLOUD_API_KEY")
+    }
+  }
+}
