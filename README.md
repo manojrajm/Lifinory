@@ -1,136 +1,236 @@
 <p align="center">
-  <img src="./Logooo.png" alt="LiFNORY Logo" width="132" />
+  <img src="./Logooo.png" alt="LiFNORY Sovereign Vault Logo" width="136" />
 </p>
 
-<h1 align="center">LiFNORY </h1>
+<h1 align="center">LiFNORY</h1>
 
 <p align="center">
-  <strong>"Your Life. Securely in One Place."</strong>
+  <strong>"Your Life. Securely in One Place."</strong><br/>
+  <sub>Enterprise-Grade Personal Life Vault, Automated Expiry Governance, Privacy-Safe Trusted Circle &amp; Time-Locked Emergency Handover Platform</sub>
 </p>
 
 <p align="center">
-  <a href="#tech-stack"><img src="https://img.shields.io/badge/Java-21-007396?logo=openjdk&logoColor=white" alt="Java 21" /></a>
-  <a href="#tech-stack"><img src="https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?logo=springboot&logoColor=white" alt="Spring Boot 4.2.0" /></a>
-  <a href="#tech-stack"><img src="https://img.shields.io/badge/React%20Native-0.88.1-61DAFB?logo=react&logoColor=black" alt="React Native 0.88.1" /></a>
-  <a href="#tech-stack"><img src="https://img.shields.io/badge/Expo%20SDK-58-000020?logo=expo&logoColor=white" alt="Expo SDK 58" /></a>
-  <a href="#local-development--quickstart"><img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 16" /></a>
-  <a href="#local-development--quickstart"><img src="https://img.shields.io/badge/Object%20Storage-MinIO%20S3-C72E49" alt="MinIO S3" /></a>
+  <a href="#complete-tech-stack"><img src="https://img.shields.io/badge/Java-21%20LTS-007396?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java 21" /></a>
+  <a href="#complete-tech-stack"><img src="https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?style=for-the-badge&logo=springboot&logoColor=white" alt="Spring Boot 4.2.0" /></a>
+  <a href="#complete-tech-stack"><img src="https://img.shields.io/badge/React%20Native-0.88.1-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React Native 0.88.1" /></a>
+  <a href="#complete-tech-stack"><img src="https://img.shields.io/badge/Expo%20SDK-58-000020?style=for-the-badge&logo=expo&logoColor=white" alt="Expo SDK 58" /></a>
+  <a href="#database-schema-evolution-flyway-v1v8"><img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 16" /></a>
 </p>
 
-LiFNORY is a privacy-first personal life management platform designed to organize critical life documents, track document renewals and personal reminders, secure account access with hardware-backed biometrics and TOTP 2FA, and enforce fail-safe, time-locked emergency handover protocols for trusted family nominees.
+<p align="center">
+  <a href="#aws-cloud-architecture--deployment"><img src="https://img.shields.io/badge/AWS-EC2%20%7C%20RDS%20%7C%20S3%20%7C%20IAM-FF9900?style=for-the-badge&logo=amazonaws&logoColor=white" alt="AWS Cloud" /></a>
+  <a href="#docker-images--container-engineering"><img src="https://img.shields.io/badge/Docker-Multi--Stage%20Alpine-2496ED?style=for-the-badge&logo=docker&logoColor=white" alt="Docker" /></a>
+  <a href="#cicd-automation--expo-eas-delivery"><img src="https://img.shields.io/badge/GitHub%20Actions-CI%2FCD%20%2B%20GHCR-2088FF?style=for-the-badge&logo=githubactions&logoColor=white" alt="GitHub Actions CI/CD" /></a>
+  <a href="#aws-cloud-architecture--deployment"><img src="https://img.shields.io/badge/Nginx%20%2B%20Certbot-HTTPS%20TLS-009639?style=for-the-badge&logo=nginx&logoColor=white" alt="Nginx TLS" /></a>
+</p>
+
+---
+
+**LiFNORY** is a cloud-native, privacy-first personal life management and sovereign vault platform. It eliminates life-record fragmentation (scattered PDFs, paper folders, expired IDs, and inaccessible family documents during emergencies) by combining a **Java 21 / Spring Boot 4.2 modular monolith**, **AWS production infrastructure (EC2 + RDS + S3 + IAM + Nginx TLS)**, **automated GitHub Actions -> GHCR CI/CD**, and a **cross-platform Expo React Native mobile app** compiled via **Expo EAS**.
 
 ---
 
 ## Table of Contents
 
-1. [Executive Summary & Architecture Principles](#executive-summary--architecture-principles)
-2. [System Architecture](#system-architecture)
-3. [Implemented Capabilities](#implemented-capabilities)
-4. [Tech Stack](#tech-stack)
-5. [Monorepo Structure](#monorepo-structure)
-6. [Database Schema Evolution (Flyway)](#database-schema-evolution-flyway)
-7. [REST API Reference](#rest-api-reference)
-8. [Local Development & Quickstart](#local-development--quickstart)
-9. [Verification & Testing](#verification--testing)
-10. [Security Posture & Design Guarantees](#security-posture--design-guarantees)
-11. [Delivery Roadmap](#delivery-roadmap)
+1. [Executive Engineering Highlights](#executive-engineering-highlights)
+2. [Cloud Production & System Architecture](#cloud-production--system-architecture)
+3. [Complete Tech Stack](#complete-tech-stack)
+4. [Docker Images & Container Engineering](#docker-images--container-engineering)
+5. [AWS Cloud Infrastructure & Hardening](#aws-cloud-infrastructure--hardening)
+6. [CI/CD Automation & Expo EAS Delivery](#cicd-automation--expo-eas-delivery)
+7. [Core Implemented Capabilities](#core-implemented-capabilities)
+8. [Monorepo Structure](#monorepo-structure)
+9. [Database Schema Evolution (Flyway V1–V8)](#database-schema-evolution-flyway-v1v8)
+10. [REST API & Public Share Reference](#rest-api--public-share-reference)
+11. [Local Development & Cloud Runbooks](#local-development--cloud-runbooks)
+12. [Verification, Testing & Security Posture](#verification-testing--security-posture)
+13. [Delivery Roadmap](#delivery-roadmap)
 
 ---
 
-## Executive Summary & Architecture Principles
+## Executive Engineering Highlights
 
-LiFNORY addresses life-record fragmentation (paper folders, scattered email attachments, multiple cloud drives, and unreachable family records during emergencies) through a **modular monolith backend** paired with a **cross-platform Expo mobile client**:
-
-* **Privacy by Design:** Collect and expose the minimum personal data required (including privacy-preserving SHA-256 contact matching).
-* **Modular Monolith Boundaries:** Strong domain separation (`identity`, `vault`, `circle`, `shared`) inside a single deployable Spring Boot service (`com.lifnory`).
-* **PostgreSQL as Source of Truth:** All transactional workflows and schema migrations (`V1`–`V7`) are strictly managed by Flyway with Hibernate `ddl-auto: validate`.
-* **Private Binary Isolation:** Document binaries and profile avatars live outside the database in private S3-compatible object storage (MinIO locally, AWS S3 in cloud), accessed solely via short-lived pre-signed URLs.
-* **No Implicit Trust:** Every vault document, renewal action, session, nominee relationship, and handover access request is authorized server-side.
+| Engineering Pillar | Production Implementation |
+| :--- | :--- |
+| **Zero-Proxy Binary Streaming** | Documents and profile avatars never pass through EC2 memory/bandwidth; the API signs short-lived (`900s`) AWS Signature V4 pre-signed `PUT`/`GET` URLs directly against private S3 (`ap-southeast-2`) or local MinIO. |
+| **Memory-Engineered Runtime (`600m`)** | Multi-stage Docker build ships a lean `eclipse-temurin:21-jre-alpine` non-root container tuned with `-Xms160m -Xmx420m -XX:+UseSerialGC` and a `2 GB` swapfile so `t3.micro` (`1 GB RAM`) runs smoothly with zero OOM kills. |
+| **Zero-Local-Build CI/CD** | Heavy Maven compilation runs exclusively on GitHub Actions `ubuntu-latest` (`7 GB RAM`) runners; EC2 pulls immutable SHA-tagged / `latest` runtime images from `ghcr.io` over SSH. |
+| **Defense-in-Depth Networking** | Spring Boot binds strictly to `127.0.0.1:8085` behind Nginx (`80`/`443` Let's Encrypt TLS); RDS PostgreSQL 16 accepts `:5432` traffic solely from the EC2 security group with `sslmode=require`; S3 blocks all public access. |
+| **Strict Domain & Schema Discipline** | 5 clean domain modules (`identity`, `vault`, `circle`, `sharing`, `shared`) backed by Hibernate `ddl-auto: validate` and 8 versioned Flyway migrations (`V1`–`V8`). |
+| **Privacy-First Cryptography** | TOTP MFA secrets are encrypted at rest with **AES-256-GCM**; device contacts are normalized and hashed **on-device with SHA-256** before matching against registered LiFNORY users. |
 
 ---
 
-## System Architecture
+## Cloud Production & System Architecture
+
+### 1. AWS Production Topology & CI/CD Delivery Flow
+
+```mermaid
+flowchart TB
+    Dev["Developer Workstation\nPush to main / eas build"] --> GH["GitHub Actions CI/CD\n1. Backend JUnit Tests\n2. Mobile tsc --noEmit\n3. Multi-Stage Docker Build"]
+    Dev -->|"Expo EAS Cloud Build"| EAS["Expo EAS CLI\neas build -p android --profile preview\nEmbeds EXPO_PUBLIC_API_URL"]
+
+    GH -->|"Push :latest & :sha"| GHCR["GitHub Container Registry\nghcr.io/manojrajm/lifnory-api"]
+    EAS -.->|"Generates & Downloads .apk"| Mobile
+
+    Mobile["Android Mobile Client\n(com.lifnory.app .apk)"] -->|"1. HTTPS REST + Bearer JWT"| DNS["DuckDNS + Let's Encrypt TLS\nlifnory-mr.duckdns.org"]
+    ShareBrowser["External Browser\n(/share/{token})"] -->|"1. HTTPS Share Viewer"| DNS
+
+    subgraph AWS["AWS Cloud (ap-southeast-2) — Production Stack"]
+        subgraph EC2["EC2 t3.micro (Ubuntu + UFW 22/80/443 + 2 GB Swap + Elastic IP)"]
+            Nginx["Nginx Reverse Proxy\n:80 -> :443 TLS Termination\nX-Forwarded-* • 25M Body"]
+            API["Docker Container: lifnory-api\n127.0.0.1:8085 • Non-Root JRE 21\nmem_limit: 600m • SerialGC"]
+            Nginx -->|"Loopback HTTP Proxy"| API
+        end
+
+        RDS[("AWS RDS PostgreSQL 16\ndb.t4g.micro (Private SG :5432)\nFlyway V1–V8 • sslmode=require")]
+        S3[("AWS S3 Private Bucket\nSSE-S3 • Block Public Access ON\nCORS • Least-Privilege IAM User")]
+    end
+
+    DNS --> Nginx
+    GH -->|"4. SSH: docker compose pull & up -d"| EC2
+    GHCR -->|"Pull Runtime Image"| EC2
+    API -->|"JPA + HikariCP (TLS)"| RDS
+    API -->|"AWS SDK v2 (Head/Delete/Presign)"| S3
+    API -->|"SMTP :587 STARTTLS"| Mail["Transactional SMTP (Gmail TLS)"]
+    Mobile <-->|"2. Direct SigV4 Pre-Signed HTTPS PUT/GET"| S3
+```
+
+### 2. Modular Monolith Domain Architecture
 
 ```mermaid
 flowchart LR
-    Mobile["Expo React Native Client\n(apps/mobile)"] -->|REST + JWT Bearer| API["Spring Boot API\n(services/api :8085)"]
-    Mobile -->|Direct Pre-Signed PUT/GET| MinIO["MinIO / S3 Private Vault\n(:9000 / :9001)"]
+    Mobile["Expo React Native App\n(apps/mobile)"] -->|REST + JWT| API["Spring Boot 4.2.0 API\n(:8085)"]
+    Mobile -->|Pre-Signed PUT/GET| Storage["MinIO (Dev) / AWS S3 (Prod)"]
 
-    subgraph Modules["Modular Monolith Domains"]
-        Identity["identity\nAuth, Sessions, TOTP MFA, Recovery"]
-        Vault["vault\nCategories, Documents, Reminders"]
-        Circle["circle\nNominees, Contact Match, Handover FSM"]
-        Shared["shared\nJWT, AES-GCM, S3 Storage, Mail"]
+    subgraph Domains["com.lifnory Modular Monolith"]
+        Identity["identity\nAuth, Multi-Session, TOTP 2FA,\nRecovery Keys, Profile & Audit Log"]
+        Vault["vault\n8 Categories, Document Versions,\nReminders & Expiry Renewals"]
+        Sharing["sharing\nTime-Limited Share Links,\nPIN Auth, Single-View & HTML Viewer"]
+        Circle["circle\nNominees, SHA-256 Contact Match,\nTime-Locked Handover FSM & Scheduler"]
+        Shared["shared\nSecurityConfig, JJWT, AES-256-GCM,\nS3ObjectStorage & Storage Health"]
     end
 
-    API --> Modules
-    Modules -->|Flyway + JPA| PG["PostgreSQL 16\n(:5435)"]
-    Modules -->|Pre-Signed Signer & Head| MinIO
-    Modules -->|SMTP| Mailpit["Mailpit\n(:1025 SMTP / :8025 Web UI)"]
-    Redis["Redis 7\n(:6379)"] -.->|Cache & Rate Limiting Infra| API
+    API --> Domains
+    Domains --> PG[("PostgreSQL 16\nFlyway V1–V8")]
+    Domains --> Storage
 ```
 
 ---
 
-## Implemented Capabilities
+## Complete Tech Stack
 
-### 1. Identity, Account Recovery & Session Security (`identity`)
-* **Authentication Flows:** Account registration, email/password login, forgot-password token issuance, and password reset via transactional email.
-* **Two-Factor Authentication (TOTP MFA):** Authenticator setup (QR secret provisioning), OTP verification on login (`/login/verify-2fa`), MFA enable/disable, and regenerable single-use backup codes. TOTP secrets are encrypted at rest with AES-256-GCM (`AesGcmCryptoService`).
-* **Recovery & Credentials:** Server-issued recovery keys (`/users/me/recovery-key/generate`), in-app password verification, and authenticated password rotation.
-* **Multi-Session Management:** Track active device sessions (`/users/me/sessions`), terminate individual sessions, or revoke all other active sessions.
-* **Profile & Avatar Pipeline:** Profile updates and direct-to-S3 pre-signed profile avatar upload, confirmation, and deletion.
-* **Mobile Security Controls:** Local biometric authentication integration (`biometricService`) and explicit security gating for sensitive shares (`ShareSecurityModal`).
+### Backend, Security & Persistence
+| Category | Technology | Exact Version / Details |
+| :--- | :--- | :--- |
+| **Language & Framework** | Java LTS + Spring Boot | Java `21`, Spring Boot `4.2.0` (`spring-boot-starter-parent`) |
+| **Web, Validation & Actuator** | Spring WebMVC, Validation, Actuator | REST `/api/v1/*`, `/actuator/health` (liveness, readiness, non-blocking `storage` indicator) |
+| **Authentication & JWT** | Spring Security + JJWT | `io.jsonwebtoken:jjwt` `0.12.6` (24-hour stateless Bearer tokens) |
+| **Cryptography at Rest** | AES-256-GCM + BCrypt | `AesGcmCryptoService` for TOTP MFA secrets; hashed backup codes, recovery keys & share PINs |
+| **Database & ORM** | PostgreSQL 16 + Spring Data JPA | Hibernate `ddl-auto: validate`, HikariCP connection pooling, `sslmode=require` on RDS |
+| **Schema Migrations** | Flyway Core + PostgreSQL | Versioned SQL migrations `V1` through `V8` |
+| **Object Storage SDK** | AWS SDK for Java v2 (`s3`) | `software.amazon.awssdk:s3` `2.29.35` (`S3Client` + cached `S3Presigner`, native regional & MinIO LAN modes) |
+| **Transactional Email** | Spring Boot Mail | SMTP `:587` STARTTLS (Gmail App Password in prod; Mailpit in dev) |
+| **Code Generation & Test** | Lombok, JUnit 5, Mockito | Unit & Spring context verification tests |
 
-### 2. Sovereign Document Vault (`vault`)
-* **Structured Vault Categories (`8` Categories):**
-  * `finance` — Financial & Banking Records
-  * `health` — Prescriptions, Lab Reports & Health Records
-  * `insurance` — Policy Certificates & Coverage Terms
-  * `legal` — Agreements, Deeds & Legal Filings
-  * `identity` — Passports, IDs & Civil Records
-  * `property` — Land Titles, RC Books & Ownership Papers
-  * `digital` — Recovery Keys, Licenses & Digital Credentials
-  * `travel` — Visas, Tickets & Travel Clearances
-* **Direct-to-S3 Pre-Signed Upload Pipeline:**
-  1. Client initiates upload session (`POST /api/v1/documents/upload-sessions`) and receives a pre-signed PUT URL.
-  2. Binary uploads directly from the device to private MinIO/S3 storage without proxying file bytes through the API server.
-  3. Client finalizes metadata (`POST /api/v1/documents/{documentId}/complete`) after server-side object verification.
-* **Pre-Signed Document Retrieval & Management:** Short-lived pre-signed download URLs (900s default expiry), document metadata inspection, listing, and deletion.
-* **Mobile UX (`apps/mobile`):** Expandable upload sheet (`upload-sheet.tsx`) supporting camera scan, gallery images, and document picker; hero-zoom card transitions (`HeroZoomContext`); QR code visualization (`QrCodeMatrix`); and category-scoped document browsing.
-
-### 3. Automated Reminders & Expiry Renewal (`vault` / `reminders`)
-* **Unified Reminder Feed:** Consolidated timeline feed (`GET /api/v1/reminders/feed`) combining user-created reminders and expiring vault documents.
-* **Lifecycle Controls:** Create, edit, complete, snooze, and delete custom reminders.
-* **Document Expiry Workflows:** Dedicated endpoints to snooze expiry alerts or renew document expiry dates directly (`POST /api/v1/reminders/documents/{documentId}/renew`).
-* **Device Notifications:** Mobile notification scheduling via `notificationService`.
-
-### 4. Trusted Circle & Time-Locked Emergency Handover (`circle`)
-* **Phone Contacts Linking & Privacy-Safe Matching:**
-  * Uses Expo SDK 58 `expo-contacts` (`Contact.getAllDetails`) and `expo-crypto` to normalize emails and 10-digit phone tails and hash them **on-device with SHA-256** before calling `POST /api/v1/circle/contacts/match`.
-  * Highlights contacts already registered **On LiFNORY** without ever uploading the user's raw address book.
-  * Supports linking nominees by email, phone number (`nominee_phone_e164`), or matched user ID, with automatic account linking when an invited phone/email contact signs up later, plus native OS share-sheet invites (`Share.share`) for unregistered contacts.
-* **Scoped Nominee Permissions:** Owners assign relationship labels, permitted vault category scopes, and a configurable **Challenge Wait Window** (`24h` / `48h` / `72h`).
-* **Emergency Handover State Machine (FSM):**
-  * Verified nominees can initiate an emergency handover request (`POST /api/v1/circle/handovers/request`) with a mandatory reason.
-  * The vault owner immediately receives an alert email and can either **Approve & Unlock Now** (`/approve`) or **Deny & Lock** (`/reject`) during the challenge window.
-  * `HandoverScheduler` polls every `60s` (`@Scheduled(fixedDelay = 60_000)`) to automatically release uncontested countdown requests once `release_at` expires.
-  * Released handovers grant scoped, read-only document listing and pre-signed download URLs strictly for permitted categories.
+### Mobile Client (`apps/mobile`)
+| Category | Technology | Exact Version / Details |
+| :--- | :--- | :--- |
+| **Framework & Language** | React Native + Expo SDK + TypeScript | React Native `0.88.1`, Expo `~58.0.26`, React `19.3.0`, TypeScript `~5.9.3` |
+| **Navigation & Transitions** | Expo Router + Screen Transitions | `expo-router ~58.0.32`, `react-native-screen-transitions ^4.2.0`, `react-native-reanimated 4.7.1`, `react-native-gesture-handler ~3.3.0` |
+| **Device Security & Crypto** | SecureStore + LocalAuth + Crypto | `expo-secure-store ~58.0.3`, `expo-local-authentication ~58.0.3`, `expo-crypto ~58.0.8` (on-device SHA-256) |
+| **Capture, Files & Sharing** | FileSystem, Picker, Contacts, Sharing | `expo-file-system ~58.0.14` (`File.createUploadTask`), `expo-document-picker`, `expo-image-picker`, `expo-contacts ~58.0.11`, `expo-sharing` |
+| **Notifications, Video & QR** | Notifications, Video, SVG, QRCode | `expo-notifications ~58.1.9` (custom white status-bar icon + channel), `expo-video ~58.0.14`, `react-native-svg 15.16.0`, `qrcode ^1.5.4` |
+| **Mobile Cloud Delivery** | Expo EAS CLI | `eas.json` (`development`, `preview` `.apk`, `production` `.aab` with `EXPO_PUBLIC_API_URL`) |
 
 ---
 
-## Tech Stack
+## Docker Images & Container Engineering
 
-| Layer | Technology | Version / Notes |
+LiFNORY uses **purpose-built container images** separated cleanly between production AWS runtime and local developer emulation:
+
+### Production Container Image ([Dockerfile](file:///c:/Users/aravi/Downloads/Lifinory/services/api/Dockerfile) & [docker-compose.prod.yml](file:///c:/Users/aravi/Downloads/Lifinory/infrastructure/docker/docker-compose.prod.yml))
+| Stage / Config | Image / Setting | Engineering Purpose |
 | :--- | :--- | :--- |
-| **Backend Runtime** | Java & Spring Boot | Java 21, Spring Boot 4.2.0 (Modular Monolith) |
-| **Security & Auth** | Spring Security + JJWT + AES-GCM | `jjwt 0.12.6` (24h JWT), TOTP MFA encrypted via AES-256-GCM |
-| **Persistence & Schema** | PostgreSQL 16 + Spring Data JPA + Flyway | `ddl-auto: validate`, HikariCP, Flyway `V1`–`V7` |
-| **Object Storage** | AWS SDK v2 S3 Client (`software.amazon.awssdk:s3`) | `2.29.35` paired with MinIO (path-style access, 900s pre-signed URLs) |
-| **Transactional Mail** | Spring Boot Mail + Mailpit | Local SMTP `:1025` / Web Inspector `:8025` |
-| **Mobile Client** | React Native + Expo Router | React Native `0.88.1`, Expo `~58.0.26`, React `19.3.0`, TypeScript `~5.9.3` |
-| **Native Capabilities** | Expo Modules | `expo-contacts` (`58.0.11`), `expo-crypto`, `expo-secure-store`, `expo-local-authentication`, `expo-notifications`, `expo-document-picker`, `expo-image-picker`, `expo-sharing`, `expo-video` |
-| **UI & Animation** | Reanimated + Gesture Handler | `react-native-reanimated 4.7.1`, `react-native-gesture-handler`, `react-native-screen-transitions`, `react-native-svg`, `qrcode` |
+| **Stage 1 — Builder** | `maven:3.9.9-eclipse-temurin-21-alpine` | Caches dependencies (`dependency:go-offline`) and builds the Spring Boot fat JAR on GitHub's 7 GB runner. |
+| **Stage 2 — Runtime** | `eclipse-temurin:21-jre-alpine` | Minimal JRE-only runtime published as `ghcr.io/<owner>/lifnory-api:latest` & `:<git-sha>`. |
+| **Container Security** | Dedicated user `lifnory` (`adduser -S`) | Never runs the JVM as `root` inside the container. |
+| **Memory & GC Tuning** | `-Xms160m -Xmx420m -XX:+UseSerialGC` + `mem_limit: 600m` | Keeps JVM RSS well inside a 1 GB EC2 instance alongside Nginx and OS buffers. |
+| **Network Isolation** | `127.0.0.1:8085:8085` | Exposes port `8085` strictly on EC2 loopback; all external traffic must enter via Nginx HTTPS (`443`). |
+| **Healthcheck** | `wget -qO- http://127.0.0.1:8085/actuator/health` | Polls every `30s` (`start_period: 35s`, `3` retries) for automated recovery. |
+
+### Local Development Containers ([docker-compose.yml](file:///c:/Users/aravi/Downloads/Lifinory/docker-compose.yml))
+| Container | Docker Image | Port Mapping | Role |
+| :--- | :--- | :--- | :--- |
+| `lifnory-postgres` | `postgres:16-alpine` | `5435:5432` | Primary PostgreSQL 16 database with persistent volume `lifnory_postgres_data` & `init.sql` |
+| `lifnory-minio` | `cgr.dev/chainguard/minio:latest` | `9000:9000`, `9001:9001` | Security-hardened Chainguard S3-compatible object storage + Web Console |
+| `lifnory-redis` | `redis:7-alpine` | `6379:6379` | Distributed cache & rate-limit infrastructure store |
+| `lifnory-mailpit` | `axllent/mailpit:v1.18` | `1025:1025`, `8025:8025` | Local SMTP capture & browser email inspection UI |
+
+---
+
+## AWS Cloud Infrastructure & Hardening
+
+Provisioned and automated via [ec2-bootstrap.sh](file:///c:/Users/aravi/Downloads/Lifinory/infrastructure/aws/ec2-bootstrap.sh) and [lifnory.conf](file:///c:/Users/aravi/Downloads/Lifinory/infrastructure/docker/nginx/lifnory.conf):
+
+* **Compute (`AWS EC2 t3.micro` + Elastic IP):**
+  * Bootstrapped via `ec2-bootstrap.sh` with a **`2 GB` Linux swapfile**, **Docker CE + Compose plugin**, **UFW firewall** (`22`, `80`, `443` only — `:8085` closed externally), and locked-down `/opt/lifnory/.env.prod` (`chmod 600`).
+* **Edge TLS & Reverse Proxy (`DuckDNS` + `Nginx` + `Certbot`):**
+  * Custom domain `lifnory-mr.duckdns.org` routes through Nginx with **Let's Encrypt SSL/TLS auto-renewal** (`certbot --nginx`), forwarding `X-Forwarded-Proto`, `X-Forwarded-Host`, and `client_max_body_size 25M` to `127.0.0.1:8085`.
+* **Managed Database (`AWS RDS PostgreSQL 16` — `db.t4g.micro`):**
+  * Public access **disabled**; RDS Security Group allows `:5432` ingress **strictly from the EC2 Security Group**; API connects with `sslmode=require`.
+* **Private Object Storage (`AWS S3` + Least-Privilege `IAM`):**
+  * Bucket (`ap-southeast-2`) configured with **Block All Public Access = ON**, **SSE-S3 encryption**, and **CORS** (`GET`, `PUT`, `HEAD`, exposing `ETag`).
+  * Scoped IAM user (`lifnory-api-s3`) limited exclusively to `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` on `<bucket>/*` and `s3:ListBucket` on `<bucket>`.
+  * `S3ObjectStorageConfig` natively resolves standard regional `*.amazonaws.com` virtual-hosted endpoints without `endpointOverride` quirks while preserving LAN `endpointOverride` for local MinIO development.
+
+---
+
+## CI/CD Automation & Expo EAS Delivery
+
+### 1. GitHub Actions 3-Stage Pipeline ([ci-cd.yml](file:///c:/Users/aravi/Downloads/Lifinory/.github/workflows/ci-cd.yml))
+Triggered automatically on pushes and pull requests to `main`:
+1. **`backend-ci` (`ubuntu-latest`, Temurin JDK 21):** Runs Maven unit & storage verification (`S3ObjectStorageTest,CircleServiceTest,EmailServiceTest,SharingServiceTest`).
+2. **`mobile-ci` (`ubuntu-latest`, Node.js 20):** Runs `npm ci` + `npx tsc --noEmit` across the Expo TypeScript codebase.
+3. **`build-and-deploy` (on push to `main` after both CI gates pass):**
+   * Logs into `ghcr.io` with `GITHUB_TOKEN`, builds `services/api/Dockerfile`, and pushes `:latest` + `:${{ github.sha }}`.
+   * Connects to EC2 over SSH using GitHub Secrets (`EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`), syncs `docker-compose.prod.yml`, executes `docker compose pull && docker compose up -d`, and prunes dangling images.
+
+### 2. Expo EAS Mobile Build & Custom Brand Assets
+* Configured in [eas.json](file:///c:/Users/aravi/Downloads/Lifinory/apps/mobile/eas.json) with `EXPO_PUBLIC_API_URL=https://lifnory-mr.duckdns.org/api/v1` for both `preview` (installable `.apk`) and `production` (`.aab`).
+* Full custom icon suite generated from `Logooo.png` and wired into [app.json](file:///c:/Users/aravi/Downloads/Lifinory/apps/mobile/app.json):
+  * Full-bleed iOS/general launcher icon (`app-icon.png`), Android adaptive `foregroundImage` + `backgroundImage` + Android 13+ `monochromeImage`, splash badge (`splash-icon.png`), web `favicon.png`, and Android Material all-white `expo-notifications` status-bar `icon` (`notification-icon.png`) + `largeIcon` (`notification-large-icon.png`).
+
+---
+
+## Core Implemented Capabilities
+
+### 1. Identity, Account Recovery & Security Audit (`identity`)
+* Account registration, JWT authentication, password verification/rotation, and email-backed forgot/reset password flows.
+* **TOTP Two-Factor Authentication:** QR secret provisioning, `/login/verify-2fa`, enable/disable toggles, single-use backup code regeneration, and **AES-256-GCM** secret encryption at rest.
+* **Recovery Keys & Multi-Session Governance:** Server-issued recovery key generation, active device session list, individual revocation, and "sign out all other devices".
+* **Security Audit Activity Log (`V8`):** Categorized audit trail (`AUTH`, `VAULT`, `SHARE`, `CIRCLE`, `SECURITY`) queryable via `/api/v1/security/audit` and viewable in `security/audit.tsx`.
+
+### 2. Sovereign 8-Category Document Vault (`vault`)
+* Pre-seeded categories: `finance`, `health`, `insurance`, `legal`, `identity`, `property`, `digital`, and `travel`.
+* **3-Step Direct-to-S3 Upload Pipeline:**
+  1. `POST /api/v1/documents/upload-sessions` -> persists metadata (`PENDING`) & returns SigV4 pre-signed `PUT` URL + signed headers.
+  2. Mobile client streams binary directly to AWS S3 / MinIO with live progress tracking and XML S3 error diagnostics.
+  3. `POST /api/v1/documents/{documentId}/complete` -> verifies object via `HeadObject` and marks the document `ACTIVE`.
+* Supports PDF/image capture (camera scan, gallery, document picker), hero-zoom card transitions (`HeroZoomContext`), pre-signed download preview, and profile avatar upload/confirmation.
+
+### 3. Time-Limited Secure Document Sharing (`sharing`)
+* Owners generate scoped share links (`POST /api/v1/shares`) with recipient label, configurable expiry hours, optional download toggle, **PIN protection** (hashed server-side), and **single-view (`max_views`)** enforcement.
+* Includes QR code visualization (`QrCodeMatrix`), instant revocation (`POST /api/v1/shares/{shareId}/revoke`), and a **standalone responsive HTML web viewer** at `GET /share/{token}` backed by `GET /api/v1/public/shares/{token}` and `POST /api/v1/public/shares/{token}/unlock`.
+
+### 4. Automated Reminders & Expiry Governance (`vault` / `reminders`)
+* Unified feed (`GET /api/v1/reminders/feed`) combining custom user reminders and upcoming document expiries.
+* Direct document expiry **Renew** (`POST /api/v1/reminders/documents/{documentId}/renew`) and **Snooze** workflows, synced into on-device local push alerts (`notificationService` on channel `lifnory-expiry-alerts`).
+
+### 5. Trusted Circle & Time-Locked Emergency Handover (`circle`)
+* **Privacy-Preserving Contact Matching:** Mobile computes on-device **SHA-256** hashes of normalized emails and 10-digit phone numbers before calling `POST /api/v1/circle/contacts/match`; raw address books never leave the device.
+* **Scoped Nominee Grants:** Assign relationship, allowed vault category IDs, and challenge delay (`24h` / `48h` / `72h`) via email, phone (`nominee_phone_e164`), or matched account.
+* **Emergency Handover State Machine:** Verified nominees request handover with a reason -> owner receives an instant alert email to **Approve & Unlock Now** or **Deny & Lock** -> `HandoverScheduler` (`@Scheduled(fixedDelay = 60_000)`) automatically releases uncontested expired countdowns with scoped read-only pre-signed document downloads.
 
 ---
 
@@ -138,233 +238,177 @@ flowchart LR
 
 ```text
 Lifinory/
+├── .github/
+│   └── workflows/
+│       └── ci-cd.yml                          # GitHub Actions: JUnit CI, tsc CI, GHCR Docker push & EC2 SSH deploy
 ├── apps/
-│   └── mobile/                         # React Native + Expo Router client
+│   └── mobile/                                # React Native 0.88.1 + Expo SDK 58 + Expo Router
 │       ├── app/
-│       │   ├── (tabs)/                 # vault, reminders, upload, circle, profile
-│       │   ├── category/[id].tsx       # Category-filtered vault explorer
-│       │   ├── circle/handover/[id].tsx# Emergency handover status & document viewer
-│       │   ├── document/[id].tsx       # Document detail, preview & sharing
-│       │   ├── security/               # recovery.tsx, sessions.tsx, two-factor.tsx
+│       │   ├── (tabs)/                        # vault, reminders, upload, circle, profile
+│       │   ├── category/[id].tsx              # Category-filtered document explorer
+│       │   ├── circle/handover/[id].tsx       # Emergency handover countdown & released docs
+│       │   ├── document/[id].tsx              # Document preview, sharing & lifecycle actions
+│       │   ├── security/                      # recovery, two-factor, sessions, shares, audit
 │       │   ├── login.tsx / register.tsx / forgot-password.tsx
-│       │   └── upload-sheet.tsx        # Quick-upload sheet modal
-│       └── src/
-│           ├── components/             # ContactPickerModal, ShareSecurityModal, QrCodeMatrix, etc.
-│           ├── context/                # AuthContext, HeroZoomContext
-│           └── services/               # api.ts, biometricService.ts, notificationService.ts
+│       │   └── upload-sheet.tsx               # Camera, gallery & document upload modal
+│       ├── assets/                            # logooo.png + generated app/adaptive/splash/notification icons
+│       ├── src/
+│       │   ├── components/                    # CloudUploadTransition, ContactPickerModal, ShareSecurityModal, QrCodeMatrix
+│       │   ├── context/                       # AuthContext, HeroZoomContext
+│       │   └── services/                      # api.ts, biometricService.ts, notificationService.ts
+│       ├── app.json                           # Expo config, Android permissions & expo-notifications plugin
+│       └── eas.json                           # EAS Cloud Build profiles (development, preview .apk, production .aab)
 ├── services/
-│   └── api/                            # Spring Boot Modular Monolith
+│   └── api/                                   # Java 21 + Spring Boot 4.2.0 Modular Monolith
+│       ├── Dockerfile                         # Multi-stage Maven 3.9.9 -> Temurin 21 JRE Alpine (non-root, SerialGC)
 │       ├── src/main/java/com/lifnory/
-│       │   ├── identity/               # Auth, User, Session, MFA, Recovery, Mail
-│       │   ├── vault/                  # Vault, Categories, Documents, Reminders
-│       │   ├── circle/                 # TrustedNominee, Contact Match, Handover FSM & Scheduler
-│       │   └── shared/                 # SecurityConfig, JWT, AES-GCM, TOTP, S3 Storage
+│       │   ├── identity/                      # Auth, Profile, Sessions, TOTP 2FA, Recovery, Audit Log, Mail
+│       │   ├── vault/                         # Vault, Categories, Documents, Reminders & Renewals
+│       │   ├── sharing/                       # Share Links, PIN Unlock & Public Web Viewer (/share/{token})
+│       │   ├── circle/                        # Nominees, SHA-256 Contact Match, Handover FSM & Scheduler
+│       │   └── shared/                        # SecurityConfig, JJWT, AES-256-GCM, S3ObjectStorage & Health
 │       └── src/main/resources/
 │           ├── application.yaml
-│           └── db/migration/           # Flyway SQL migrations (V1–V7)
+│           └── db/migration/                  # Flyway SQL migrations (V1–V8)
 ├── infrastructure/
-│   ├── docker/postgres/init.sql        # Local Postgres initialization
-│   ├── k8s/                            # Planned Kubernetes manifests
-│   ├── observability/                  # Planned Prometheus / Grafana / Loki configs
-│   └── terraform/                      # Planned Cloud IaC
-├── docs/                               # Specs & notes
-├── architecture.md                     # Core system architecture baseline
-├── docker-compose.yml                  # PostgreSQL, MinIO, Redis, Mailpit
-├── .env.example                        # Environment configuration template
+│   ├── aws/
+│   │   └── ec2-bootstrap.sh                   # Automated EC2 Ubuntu setup (2 GB Swap, Docker, UFW, Nginx, Certbot)
+│   ├── docker/
+│   │   ├── docker-compose.prod.yml            # Production EC2 runtime stack (GHCR image + 600m cap + healthcheck)
+│   │   ├── nginx/lifnory.conf                 # Nginx reverse proxy template for DuckDNS + Certbot HTTPS
+│   │   └── postgres/init.sql                  # Local Postgres bootstrap script
+│   ├── k8s/ / observability/ / terraform/     # Reserved future enterprise IaC & observability directories
+├── architecture.md
+├── docker-compose.yml                         # Local Dev Stack: PostgreSQL 16, Chainguard MinIO, Redis 7, Mailpit
+├── .env.example
 └── README.md
 ```
 
 ---
 
-## Database Schema Evolution (Flyway)
+## Database Schema Evolution (Flyway `V1`–`V8`)
 
-| Migration | File | Summary |
+| Migration | Script | Schema Scope |
 | :--- | :--- | :--- |
-| **V1** | `V1__init_auth_and_vault_schema.sql` | Core users, authentication sessions, and sovereign vault baseline tables |
-| **V2** | `V2__init_documents_and_categories_schema.sql` | Vault categories, document metadata, and immutable document upload versions |
-| **V3** | `V3__add_digital_and_travel_categories.sql` | Adds Digital Credentials and Travel & Visas vault categories (`8` total) |
-| **V4** | `V4__security_recovery_and_2fa.sql` | Encrypted TOTP secrets, MFA backup codes, password reset & recovery key support |
-| **V5** | `V5__reminders_and_notifications.sql` | Custom vault reminders and document expiry reminder/renewal tracking |
-| **V6** | `V6__trusted_circle_and_emergency_handover.sql` | Trusted nominees, scoped category grants, and time-locked emergency handover state |
-| **V7** | `V7__circle_contact_phone_linking.sql` | Nullable `nominee_email`, `nominee_phone_e164`, check constraint `chk_nominee_contact_present`, and phone lookup index `ix_trusted_nominees_phone` |
+| **V1** | `V1__init_auth_and_vault_schema.sql` | Core `users`, `user_sessions`, and sovereign `vaults` tables |
+| **V2** | `V2__init_documents_and_categories_schema.sql` | Seeded `categories`, `documents` metadata, and immutable `document_versions` |
+| **V3** | `V3__add_digital_and_travel_categories.sql` | Expands vault taxonomy to `8` categories (`digital`, `travel`) |
+| **V4** | `V4__security_recovery_and_2fa.sql` | Encrypted TOTP secrets, MFA backup codes, recovery keys & reset tokens |
+| **V5** | `V5__reminders_and_notifications.sql` | Custom `reminders`, recurrence/lead-days & document expiry tracking |
+| **V6** | `V6__trusted_circle_and_emergency_handover.sql` | `trusted_nominees`, category access grants & `handover_requests` state |
+| **V7** | `V7__circle_contact_phone_linking.sql` | Phone nominee linking (`nominee_phone_e164`), contact check constraint & lookup index |
+| **V8** | `V8__secure_sharing_and_audit_log.sql` | `document_share_links` (PIN, max views, status) & `security_audit_logs` |
 
 ---
 
-## REST API Reference
+## REST API & Public Share Reference
 
-Base path: `/api/v1` (authenticated endpoints require `Authorization: Bearer <jwt>`).
+Base API path: `/api/v1` (authenticated routes require `Authorization: Bearer <jwt>`).
 
-### Identity & Auth (`/api/v1/auth`)
+<details>
+<summary><strong>Click to expand complete endpoint catalog (Auth, Users/2FA/Audit, Vault/Documents, Sharing, Reminders, Circle)</strong></summary>
+
+### Identity, Auth & Security Audit (`/api/v1/auth`, `/api/v1/users`, `/api/v1/security`)
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/v1/auth/register` | Register account and create user vault |
-| `POST` | `/api/v1/auth/login` | Authenticate credentials (returns JWT or MFA challenge) |
-| `POST` | `/api/v1/auth/login/verify-2fa` | Complete login using TOTP code or backup code |
-| `POST` | `/api/v1/auth/forgot-password` | Request password reset email |
-| `POST` | `/api/v1/auth/reset-password` | Reset password with token |
-
-### User Profile, Recovery & Sessions (`/api/v1/users`)
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `GET` / `PATCH` | `/api/v1/users/me` | Fetch or update authenticated user profile |
-| `POST` | `/api/v1/users/me/verify-password` | Re-verify current password for sensitive operations |
-| `POST` | `/api/v1/users/me/change-password` | Change account password |
-| `POST` | `/api/v1/users/me/recovery-key/generate` | Generate/rotate recovery key |
-| `POST` | `/api/v1/users/me/avatar/upload-url` | Request pre-signed PUT URL for avatar |
-| `POST` | `/api/v1/users/me/avatar/confirm` | Confirm avatar upload |
-| `DELETE` | `/api/v1/users/me/avatar` | Remove user avatar |
-| `GET` | `/api/v1/users/me/sessions` | List active sessions |
-| `DELETE` | `/api/v1/users/me/sessions/other` | Revoke all other sessions |
-| `DELETE` | `/api/v1/users/me/sessions/{sessionId}` | Revoke specific session |
-
-### Multi-Factor Authentication (`/api/v1/users/me/2fa`)
-| Method | Endpoint | Description |
-| :--- | :--- | :--- |
-| `POST` | `/api/v1/users/me/2fa/setup` | Generate TOTP provisioning secret |
-| `POST` | `/api/v1/users/me/2fa/enable` | Verify OTP and enable 2FA (returns backup codes) |
-| `POST` | `/api/v1/users/me/2fa/disable` | Disable 2FA |
-| `POST` | `/api/v1/users/me/2fa/backup-codes/regenerate` | Regenerate single-use backup codes |
+| `POST` | `/api/v1/auth/register` | Register account and provision sovereign vault |
+| `POST` | `/api/v1/auth/login` | Authenticate credentials (returns JWT or TOTP 2FA challenge) |
+| `POST` | `/api/v1/auth/login/verify-2fa` | Complete login via TOTP code or single-use backup code |
+| `POST` | `/api/v1/auth/forgot-password` / `reset-password` | Request and complete email password reset |
+| `GET` / `PATCH` | `/api/v1/users/me` | Fetch or update profile (`storageUsedBytes`, `activeSessions`, avatar URL) |
+| `POST` | `/api/v1/users/me/verify-password` / `change-password` | Step-up password verification & rotation |
+| `POST` | `/api/v1/users/me/recovery-key/generate` | Generate or rotate vault recovery key |
+| `POST` / `DELETE` | `/api/v1/users/me/avatar/upload-url`, `/confirm`, `/avatar` | Pre-signed S3 avatar upload, head verification & deletion |
+| `GET` / `DELETE` | `/api/v1/users/me/sessions`, `/other`, `/{sessionId}` | Inspect and terminate active device sessions |
+| `POST` | `/api/v1/users/me/2fa/setup`, `/enable`, `/disable`, `/backup-codes/regenerate` | Full TOTP MFA lifecycle management |
+| `GET` | `/api/v1/security/audit` | Query categorized security audit logs (`?category=`) |
 
 ### Vault & Documents (`/api/v1/vault`, `/api/v1/documents`)
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/vault/categories` | List all seeded vault categories |
-| `POST` | `/api/v1/documents/upload-sessions` | Create document record + pre-signed S3 upload URL |
-| `POST` | `/api/v1/documents/{documentId}/complete` | Verify S3 upload completion and activate document |
-| `GET` | `/api/v1/documents` | List documents (supports category filtering) |
-| `GET` | `/api/v1/documents/{documentId}` | Fetch document metadata |
-| `GET` | `/api/v1/documents/{documentId}/download-url` | Generate pre-signed read URL |
-| `DELETE` | `/api/v1/documents/{documentId}` | Delete document |
+| `GET` | `/api/v1/vault/categories` | List all 8 vault categories |
+| `POST` | `/api/v1/documents/upload-sessions` | Create pending document & issue pre-signed S3 `PUT` URL |
+| `POST` | `/api/v1/documents/{documentId}/complete` | Verify S3 object via `HeadObject` and mark `ACTIVE` |
+| `GET` / `DELETE` | `/api/v1/documents`, `/{documentId}`, `/{documentId}/download-url` | List, inspect, stream via pre-signed `GET`, or delete documents |
 
-### Reminders (`/api/v1/reminders`)
+### Secure Document Sharing (`/api/v1/shares`, `/share/{token}`)
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/reminders/feed` | Get unified reminder & document expiry feed |
-| `POST` | `/api/v1/reminders` | Create custom reminder |
-| `PATCH` | `/api/v1/reminders/{reminderId}` | Update reminder |
-| `POST` | `/api/v1/reminders/{reminderId}/complete` | Mark reminder completed |
-| `POST` | `/api/v1/reminders/{reminderId}/snooze` | Snooze reminder |
-| `DELETE` | `/api/v1/reminders/{reminderId}` | Delete reminder |
-| `POST` | `/api/v1/reminders/documents/{documentId}/snooze` | Snooze document expiry alert |
-| `POST` | `/api/v1/reminders/documents/{documentId}/renew` | Renew document expiry date |
+| `POST` / `GET` | `/api/v1/shares` | Create or list time-limited share links (PIN / single-view options) |
+| `POST` | `/api/v1/shares/{shareId}/revoke` | Immediately revoke an active share link |
+| `GET` | `/api/v1/public/shares/{token}` | Fetch public share link metadata |
+| `POST` | `/api/v1/public/shares/{token}/unlock` | Validate optional PIN and issue pre-signed view/download URL |
+| `GET` | `/share/{token}` | Standalone responsive HTML web viewer for shared documents |
 
-### Trusted Circle & Emergency Handover (`/api/v1/circle`)
+### Reminders & Trusted Circle (`/api/v1/reminders`, `/api/v1/circle`)
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/v1/circle/overview` | Fetch "My Nominees", "My Nominations", and active handovers |
-| `POST` | `/api/v1/circle/contacts/match` | Match SHA-256 hashed contact emails/phones against registered users |
-| `POST` | `/api/v1/circle/nominees` | Add nominee by registered user ID, email, or phone |
-| `PATCH` | `/api/v1/circle/nominees/{nomineeId}` | Update nominee permissions or challenge delay |
-| `DELETE` | `/api/v1/circle/nominees/{nomineeId}` | Revoke/remove nominee |
-| `POST` | `/api/v1/circle/nominations/{nomineeId}/accept` | Accept nomination as recipient |
-| `POST` | `/api/v1/circle/handovers/request` | Initiate time-locked emergency handover request |
-| `POST` | `/api/v1/circle/handovers/{handoverId}/approve` | Vault owner approves & unlocks handover immediately |
-| `POST` | `/api/v1/circle/handovers/{handoverId}/reject` | Vault owner denies & locks handover request |
-| `GET` | `/api/v1/circle/handovers/{handoverId}/documents` | List released documents in permitted categories |
-| `GET` | `/api/v1/circle/handovers/{handoverId}/documents/{documentId}/download-url` | Fetch pre-signed download URL for released handover document |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/v1/reminders/feed`, `/reminders`, `/{id}` | Unified reminder + expiry feed and reminder CRUD |
+| `POST` | `/api/v1/reminders/{id}/complete`, `/{id}/snooze`, `/documents/{docId}/snooze`, `/documents/{docId}/renew` | Complete reminders or renew/snooze document expiries |
+| `GET` / `POST` / `PATCH` / `DELETE` | `/api/v1/circle/overview`, `/contacts/match`, `/nominees`, `/{nomineeId}`, `/accept` | Trusted Circle roster, SHA-256 contact matching & nominee scopes |
+| `POST` / `GET` | `/api/v1/circle/handovers/request`, `/{id}/approve`, `/{id}/reject`, `/{id}/documents`, `/{docId}/download-url` | Emergency handover countdown FSM & scoped document release |
+
+</details>
 
 ---
 
-## Local Development & Quickstart
+## Local Development & Cloud Runbooks
 
-### Prerequisites
-* **Java 21+** (`java -version`)
-* **Node.js 20+** (`node -v`) and npm
-* **Docker & Docker Compose**
-
-### 1. Start Core Infrastructure
-Copy the environment template and launch PostgreSQL, MinIO, Redis, and Mailpit:
-
+### Option A — Local Development Stack
 ```bash
+# 1. Start PostgreSQL 16, Chainguard MinIO, Redis 7 & Mailpit
 cp .env.example .env
 docker compose up -d
-```
 
-#### Local Service Port Map
-| Service | Endpoint / Port | Purpose |
-| :--- | :--- | :--- |
-| **Spring Boot API** | `http://localhost:8085` (or `SERVER_PORT` in `.env`) | Core REST API & `/actuator/health` |
-| **PostgreSQL 16** | `localhost:5435` (`docker-compose.yml` default `DB_PORT`) | Primary database |
-| **MinIO S3 API** | `http://localhost:9000` | Private S3 object storage (`lifnory-vault-private`) |
-| **MinIO Console** | `http://localhost:9001` | Object storage web console |
-| **Redis 7** | `localhost:6379` | Cache & rate-limiting store |
-| **Mailpit SMTP / UI** | `localhost:1025` / `http://localhost:8025` | Intercepted transactional emails & HTML preview |
+# 2. Run Spring Boot API (from services/api)
+./mvnw spring-boot:run          # macOS / Linux
+.\mvnw.cmd spring-boot:run      # Windows PowerShell
 
-> **Configuration note:** Never commit `.env` with production or personal secrets. Adjust `SERVER_PORT`, `DB_*`, `OBJECT_STORAGE_*`, `JWT_SECRET`, and `TOTP_ENCRYPTION_KEY` via `.env` or runtime environment variables so the Spring Boot API and Docker Compose share matching credentials and ports.
-
-### 2. Run the Spring Boot API
-From `services/api`:
-
-```bash
-# Linux / macOS
-./mvnw spring-boot:run
-
-# Windows PowerShell
-.\mvnw.cmd spring-boot:run
-```
-
-Verify health once started:
-
-```bash
+# 3. Verify API & Storage health
 curl http://127.0.0.1:8085/actuator/health
-# Expected: {"groups":["liveness","readiness"],"status":"UP"}
-```
 
-### 3. Run the Mobile Client (`apps/mobile`)
-From `apps/mobile`:
-
-```bash
+# 4. Run Mobile Client (from apps/mobile)
 npm install
 npx expo start
 ```
 
-* Mobile API connectivity resolves automatically via `Constants.expoConfig?.hostUri` in `apps/mobile/src/services/api.ts` (connecting physical devices on the same LAN to `<metro-host-ip>:8085/api/v1`, or `http://localhost:8085/api/v1` on web).
-* Rebuild your Android dev client / APK whenever native plugin permissions change (such as `expo-contacts` `READ_CONTACTS` in `app.json`).
-
----
-
-## Verification & Testing
-
-### Backend Unit & Context Tests
-From `services/api`:
-
+### Option B — Production Cloud Deploy (`AWS EC2 + RDS + S3`) & Android `.apk` Build
 ```bash
-# Run all Maven tests
-.\mvnw.cmd -B test
+# On EC2 Ubuntu (one-time host bootstrap + Let's Encrypt TLS)
+sudo bash infrastructure/aws/ec2-bootstrap.sh lifnory-mr.duckdns.org
+sudo certbot --nginx -d lifnory-mr.duckdns.org
 
-# Run Trusted Circle & Contact Linking unit tests
-.\mvnw.cmd -B test -Dtest=CircleServiceTest
-```
-
-### Mobile Typecheck & Bundle Verification
-From `apps/mobile`:
-
-```bash
-# TypeScript static verification
-npx tsc --noEmit
-
-# Production Android JS bundle export check
-npx expo export -p android --no-minify
+# Push to main -> GitHub Actions automatically builds GHCR image & deploys to EC2
+# Then build cloud-connected Android .apk (from apps/mobile):
+npx eas-cli build --platform android --profile preview
 ```
 
 ---
 
-## Security Posture & Design Guarantees
+## Verification, Testing & Security Posture
 
-* **Server-Side Authorization Everywhere:** Ownership of documents, reminders, sessions, nominees, and emergency handovers is validated on every request via `UserPrincipal`.
-* **No Silent Schema Mutation:** Hibernate runs in `validate` mode; all schema changes require explicit versioned Flyway scripts.
-* **Encrypted Secrets at Rest:** User TOTP secrets are encrypted with AES-256-GCM before persistence; backup codes and recovery credentials are stored hashed.
-* **Privacy-Preserving Contact Matching:** Mobile devices compute SHA-256 hashes of normalized contact emails and 10-digit phone tails before querying `/api/v1/circle/contacts/match`; raw address book entries never leave the device.
-* **Honest Security Boundaries:** Vault files currently rely on server-authorized private S3 pre-signed URLs and TLS in transit; full client-side zero-knowledge envelope encryption is reserved for a later milestone rather than overclaimed prematurely.
+* **Backend Verification (`services/api`):**
+  ```bash
+  .\mvnw.cmd -B test -Dtest=S3ObjectStorageTest,CircleServiceTest,EmailServiceTest,SharingServiceTest
+  ```
+* **Mobile Verification (`apps/mobile`):**
+  ```bash
+  npx tsc --noEmit
+  ```
+* **Security Guarantees:**
+  * Server-side `UserPrincipal` authorization enforced across every document, reminder, share link, nominee grant, and handover action.
+  * Hibernate `ddl-auto: validate` guarantees zero silent schema drift from Flyway `V1`–`V8`.
+  * Pre-signed S3 URLs isolate private user files from both EC2 memory and public internet access; S3 error codes (`AccessDenied`, `SignatureDoesNotMatch`) are surfaced cleanly without exposing credentials.
 
 ---
 
 ## Delivery Roadmap
 
-* [x] **Phase 0:** Infrastructure Blueprint, Monorepo Setup & Docker Compose Stack (PostgreSQL 16, MinIO, Redis, Mailpit)
-* [x] **Phase 1:** Flyway Relational Modeling (`V1`–`V7`) & Spring Security Identity Engine (JWT, Sessions, Password Recovery, AES-GCM Encrypted TOTP MFA)
-* [x] **Phase 2:** Direct-to-S3 Pre-Signed Upload Engine & 8-Category Document Vault
-* [x] **Phase 3:** Cross-Platform Mobile Client (Expo Router, Camera/File Scanner, Biometrics, Hero-Zoom Transitions & Share Security)
-* [x] **Phase 4:** Scheduled Expiry Reminders, Document Renewal & Transactional Email Dispatch
-* [x] **Phase 5:** Trusted Circle, SHA-256 Phone Contact Linking & Time-Locked Emergency Handover FSM (`HandoverScheduler`)
-* [ ] **Phase 6:** Production Terraform IaC, Kubernetes / Helm Manifests & Prometheus/Grafana/Loki Observability
+* [x] **Phase 0:** Infrastructure Blueprint, Monorepo Architecture & Docker Compose Dev Stack (`postgres:16-alpine`, `chainguard/minio`, `redis:7-alpine`, `mailpit:v1.18`)
+* [x] **Phase 1:** Flyway Relational Modeling (`V1`–`V8`) & Spring Security Identity Engine (JWT, Sessions, Recovery Keys, AES-256-GCM TOTP 2FA)
+* [x] **Phase 2:** Direct-to-S3 Pre-Signed Upload Pipeline, Avatar Storage & 8-Category Document Vault
+* [x] **Phase 3:** Cross-Platform Expo React Native Client (Camera/Document Scanner, Biometrics, Hero-Zoom Transitions & Custom Brand/Notification Icons)
+* [x] **Phase 4:** Unified Reminders, Document Expiry Renewals & Local Push Alerts (`expo-notifications`)
+* [x] **Phase 5:** Trusted Circle, On-Device SHA-256 Contact Matching, Time-Locked Emergency Handover FSM & PIN-Protected Public Share Links (`/share/{token}`)
+* [x] **Phase 6:** Production AWS Cloud (`EC2 t3.micro` + `RDS PostgreSQL 16` + `S3` + `IAM` + `Nginx/Certbot TLS`), Multi-Stage GHCR Containerization, GitHub Actions CI/CD & Expo EAS `.apk` Pipeline
+* [ ] **Phase 7:** Terraform Cloud IaC Modules & Prometheus / Grafana / Loki Observability Stack

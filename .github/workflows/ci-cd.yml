@@ -25,7 +25,7 @@ jobs:
 
       - name: Run Backend Unit Tests
         working-directory: services/api
-        run: chmod +x mvnw && ./mvnw -B test -Dtest=CircleServiceTest,EmailServiceTest,SharingServiceTest
+        run: chmod +x mvnw && ./mvnw -B test -Dtest=S3ObjectStorageTest,CircleServiceTest,EmailServiceTest,SharingServiceTest
 
   mobile-ci:
     name: Mobile TypeScript Check
