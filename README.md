@@ -10,6 +10,15 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/manojrajm/Lifinory/releases/latest">
+    <img src="https://img.shields.io/badge/Download%20Android%20APK-v1.0.0%20(~112%20MB)-3DDC84?style=for-the-badge&logo=android&logoColor=white" alt="Download Android APK" />
+  </a>
+  <a href="https://github.com/manojrajm/Lifinory/releases">
+    <img src="https://img.shields.io/github/v/release/manojrajm/Lifinory?style=for-the-badge&label=GitHub%20Release&color=0E4DA4" alt="GitHub Release" />
+  </a>
+</p>
+
+<p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge" alt="MIT License" /></a>
   <a href="#complete-tech-stack"><img src="https://img.shields.io/badge/Java-21%20LTS-007396?style=for-the-badge&logo=openjdk&logoColor=white" alt="Java 21" /></a>
   <a href="#complete-tech-stack"><img src="https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?style=for-the-badge&logo=springboot&logoColor=white" alt="Spring Boot 4.2.0" /></a>
