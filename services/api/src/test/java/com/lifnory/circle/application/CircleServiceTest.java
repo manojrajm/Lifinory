@@ -11,6 +11,7 @@ import com.lifnory.circle.infrastructure.TrustedNomineeRepository;
 import com.lifnory.identity.application.EmailService;
 import com.lifnory.identity.domain.User;
 import com.lifnory.identity.infrastructure.UserRepository;
+import com.lifnory.notification.application.NotificationService;
 import com.lifnory.shared.exception.BadRequestException;
 import com.lifnory.shared.storage.ObjectStorage;
 import com.lifnory.vault.domain.Document;
@@ -48,6 +49,7 @@ class CircleServiceTest {
     @Mock private ObjectStorage objectStorage;
     @Mock private EmailService emailService;
     @Mock private AuditLogService auditLogService;
+    @Mock private NotificationService notificationService;
 
     @InjectMocks
     private CircleService circleService;
@@ -108,6 +110,14 @@ class CircleServiceTest {
         assertTrue(result.linkedAccount());
         assertEquals("+919876543210", result.nomineePhoneE164());
         verify(emailService, never()).sendCircleNominationInviteAsync(any(), any(), any(), any(), any(), anyInt());
+        verify(notificationService).notifyUser(
+                eq(nomineeUserId),
+                eq("NOMINEE_ADDED"),
+                anyString(),
+                contains("ManojRaj"),
+                eq("/(tabs)/circle?tab=NOMINATIONS"),
+                any()
+        );
     }
 
     @Test
@@ -134,6 +144,7 @@ class CircleServiceTest {
         TrustedNominee link = new TrustedNominee();
         link.setId(linkId);
         link.setOwnerUserId(ownerId);
+        link.setNomineeUserId(nomineeUserId);
         link.setNomineeEmail("priya@lifnory.app");
         link.setNomineeName("Priya");
 
@@ -141,6 +152,7 @@ class CircleServiceTest {
         handover.setId(handoverId);
         handover.setNomineeLinkId(linkId);
         handover.setOwnerUserId(ownerId);
+        handover.setRequestedByUserId(nomineeUserId);
         handover.setStatus(HandoverStatus.COUNTDOWN);
         handover.setReleaseAt(Instant.now().plus(24, ChronoUnit.HOURS));
 
@@ -149,9 +161,63 @@ class CircleServiceTest {
 
         circleService.approveHandover(ownerId, handoverId);
         assertEquals(HandoverStatus.APPROVED, handover.getStatus());
+        verify(notificationService).notifyUser(
+                eq(nomineeUserId),
+                eq("HANDOVER_APPROVED"),
+                anyString(),
+                anyString(),
+                eq("/circle/handover/" + handoverId),
+                eq(handoverId)
+        );
 
         circleService.rejectHandover(ownerId, handoverId);
         assertEquals(HandoverStatus.REVOKED, handover.getStatus());
+        verify(notificationService).notifyUser(
+                eq(nomineeUserId),
+                eq("HANDOVER_REJECTED"),
+                anyString(),
+                anyString(),
+                eq("/(tabs)/circle?tab=NOMINATIONS"),
+                eq(handoverId)
+        );
+    }
+
+    @Test
+    void requestEmergencyAccessNotifiesOwnerInAppAndPush() {
+        UUID linkId = UUID.randomUUID();
+        TrustedNominee link = new TrustedNominee();
+        link.setId(linkId);
+        link.setOwnerUserId(ownerId);
+        link.setOwnerVaultId(vaultId);
+        link.setNomineeUserId(nomineeUserId);
+        link.setNomineeName("Priya");
+        link.setRelationship("Spouse");
+        link.setAllowedCategoryIdsCsv(healthCatId.toString());
+        link.setDelayHours(24);
+        link.setStatus(NomineeStatus.VERIFIED);
+
+        when(handoverRepository.findByStatusAndReleaseAtLessThanEqual(eq(HandoverStatus.COUNTDOWN), any())).thenReturn(List.of());
+        when(userRepository.findById(nomineeUserId)).thenReturn(Optional.of(nomineeUser));
+        when(userRepository.findById(ownerId)).thenReturn(Optional.of(owner));
+        when(nomineeRepository.findById(linkId)).thenReturn(Optional.of(link));
+        when(handoverRepository.findFirstByNomineeLinkIdAndStatusOrderByRequestedAtDesc(linkId, HandoverStatus.COUNTDOWN))
+                .thenReturn(Optional.empty());
+        when(handoverRepository.save(any(EmergencyHandoverRequest.class))).thenAnswer(inv -> {
+            EmergencyHandoverRequest saved = inv.getArgument(0);
+            saved.setId(UUID.randomUUID());
+            return saved;
+        });
+
+        circleService.requestEmergencyAccess(nomineeUserId, new RequestHandoverPayload(linkId, "Medical emergency"));
+
+        verify(notificationService).notifyUser(
+                eq(ownerId),
+                eq("HANDOVER_REQUESTED"),
+                anyString(),
+                contains("Priya"),
+                eq("/(tabs)/circle?tab=NOMINEES"),
+                any()
+        );
     }
 
     @Test

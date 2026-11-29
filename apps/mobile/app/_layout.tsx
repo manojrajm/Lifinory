@@ -36,13 +36,30 @@ function NotificationNavigationBridge() {
     if (Platform.OS === 'web') return;
     configureNotifications();
 
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = response.notification.request.content.data as Record<string, string> | undefined;
-      if (data?.documentId) {
+    const routeFromData = (data: Record<string, string> | undefined) => {
+      if (!data) return;
+      if (data.targetRoute) {
+        router.push(data.targetRoute as any);
+      } else if (data.documentId) {
         router.push(`/document/${data.documentId}`);
       } else {
         router.push('/(tabs)/reminders');
       }
+    };
+
+    Notifications.getLastNotificationResponseAsync()
+      .then((initialResponse) => {
+        if (initialResponse) {
+          routeFromData(
+            initialResponse.notification.request.content.data as Record<string, string> | undefined
+          );
+        }
+      })
+      .catch(() => {});
+
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data as Record<string, string> | undefined;
+      routeFromData(data);
     });
 
     return () => sub.remove();

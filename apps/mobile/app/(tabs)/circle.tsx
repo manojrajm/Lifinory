@@ -14,7 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -58,10 +58,20 @@ function formatCountdownRemaining(releaseAtIso: string, nowMs: number): {
 
 export default function TrustedCircleScreen() {
   const router = useRouter();
+  const { tab } = useLocalSearchParams<{ tab?: string }>();
   const insets = useSafeAreaInsets();
-  const { token, biometricCapability } = useAuth();
+  const {
+    token,
+    biometricCapability,
+    appNotifications,
+    refreshAppNotifications,
+    markAllAppNotificationsRead,
+    markAppNotificationRead,
+  } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<CircleTab>('NOMINEES');
+  const [activeTab, setActiveTab] = useState<CircleTab>(
+    tab === 'NOMINATIONS' ? 'NOMINATIONS' : 'NOMINEES'
+  );
   const [overview, setOverview] = useState<CircleOverviewResponse | null>(null);
   const [categories, setCategories] = useState<VaultCategory[]>([]);
   const [categoriesLoading, setCategoriesLoading] = useState(false);
@@ -152,10 +162,17 @@ export default function TrustedCircleScreen() {
     }
   }, [token]);
 
+  useEffect(() => {
+    if (tab === 'NOMINATIONS' || tab === 'NOMINEES') {
+      setActiveTab(tab);
+    }
+  }, [tab]);
+
   useFocusEffect(
     useCallback(() => {
       fetchCircleData();
-    }, [fetchCircleData])
+      refreshAppNotifications();
+    }, [fetchCircleData, refreshAppNotifications])
   );
 
   // Live 1-second timer tick for active emergency challenge countdowns
@@ -516,7 +533,52 @@ export default function TrustedCircleScreen() {
           </View>
         </LinearGradient>
 
-        {/* 2. ACTIVE OWNER CHALLENGE ALERTS (With BOTH Reject AND Approve buttons) */}
+        {/* 2. UNREAD CIRCLE ACTIVITY ALERTS (In-App Notification Feed) */}
+        {(() => {
+          const unreadAlerts = appNotifications.filter((n) => !n.read);
+          if (unreadAlerts.length === 0) return null;
+          return (
+            <View style={styles.notifInboxCard}>
+              <View style={styles.notifInboxHeader}>
+                <View style={styles.notifInboxTitleRow}>
+                  <Ionicons name="notifications" size={15} color="#38BDF8" />
+                  <Text style={styles.notifInboxTitle}>
+                    Circle Alerts ({unreadAlerts.length} new)
+                  </Text>
+                </View>
+                <TouchableOpacity onPress={markAllAppNotificationsRead} activeOpacity={0.8}>
+                  <Text style={styles.notifMarkAllText}>Mark all read</Text>
+                </TouchableOpacity>
+              </View>
+              {unreadAlerts.slice(0, 4).map((item) => (
+                <TouchableOpacity
+                  key={item.id}
+                  style={styles.notifRow}
+                  activeOpacity={0.82}
+                  onPress={async () => {
+                    await markAppNotificationRead(item.id);
+                    if (item.targetRoute?.includes('/circle/handover/')) {
+                      router.push(item.targetRoute as any);
+                    } else if (item.type === 'NOMINEE_ADDED' || item.type === 'HANDOVER_REJECTED') {
+                      setActiveTab('NOMINATIONS');
+                    } else {
+                      setActiveTab('NOMINEES');
+                    }
+                  }}
+                >
+                  <View style={styles.notifDot} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.notifRowTitle}>{item.title}</Text>
+                    <Text style={styles.notifRowBody}>{item.body}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={14} color="#64748B" />
+                </TouchableOpacity>
+              ))}
+            </View>
+          );
+        })()}
+
+        {/* 3. ACTIVE OWNER CHALLENGE ALERTS (With BOTH Reject AND Approve buttons) */}
         {incomingAlerts.map((alertItem) => {
           const countdown = formatCountdownRemaining(alertItem.releaseAt, nowMs);
           const busy = busyActionId === alertItem.id;
@@ -1786,5 +1848,59 @@ const styles = StyleSheet.create({
     color: '#34D399',
     fontSize: 12,
     fontWeight: '600',
+  },
+  notifInboxCard: {
+    backgroundColor: 'rgba(14, 165, 233, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.3)',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 14,
+    gap: 8,
+  },
+  notifInboxHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  notifInboxTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  notifInboxTitle: {
+    color: '#E0F2FE',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  notifMarkAllText: {
+    color: '#38BDF8',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  notifRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+  },
+  notifDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: '#38BDF8',
+  },
+  notifRowTitle: {
+    color: '#F8FAFC',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  notifRowBody: {
+    color: '#94A3B8',
+    fontSize: 11.5,
+    marginTop: 1,
   },
 });

@@ -76,7 +76,7 @@ export function CurvedTabBar({
   const router = useRouter();
   const { width: windowWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const { urgentReminderCount } = useAuth();
+  const { urgentReminderCount, unreadCircleCount } = useAuth();
 
   const horizontalMargin = 8;
   const barWidth = Math.max(280, windowWidth - horizontalMargin * 2);
@@ -181,6 +181,13 @@ export function CurvedTabBar({
                     <View style={styles.badge}>
                       <Text style={styles.badgeText}>
                         {urgentReminderCount > 9 ? '9+' : urgentReminderCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                  {route.name === 'circle' && unreadCircleCount > 0 ? (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeText}>
+                        {unreadCircleCount > 9 ? '9+' : unreadCircleCount}
                       </Text>
                     </View>
                   ) : null}

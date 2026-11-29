@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import type { ReminderItem } from './api';
 
@@ -139,6 +140,54 @@ export async function syncLocalReminderNotifications(items: ReminderItem[]): Pro
     return toSchedule.length;
   } catch {
     return 0;
+  }
+}
+
+export async function registerForExpoPushToken(): Promise<string | null> {
+  if (Platform.OS === 'web') return null;
+  try {
+    const granted = await ensureNotificationPermissions();
+    if (!granted) return null;
+
+    const projectId =
+      Constants.expoConfig?.extra?.eas?.projectId ??
+      (Constants as unknown as { easConfig?: { projectId?: string } }).easConfig?.projectId;
+
+    const tokenRes = await Notifications.getExpoPushTokenAsync(
+      projectId ? { projectId } : undefined
+    );
+    return tokenRes?.data || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function presentImmediateCircleNotification(
+  title: string,
+  body: string,
+  data: Record<string, string>
+): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    const granted = await ensureNotificationPermissions();
+    if (!granted) return;
+
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title,
+        body,
+        data,
+        sound: true,
+      },
+      trigger: {
+        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+        seconds: 1,
+        repeats: false,
+        channelId: Platform.OS === 'android' ? ANDROID_CHANNEL_ID : undefined,
+      },
+    });
+  } catch {
+    // Non-fatal on simulators or restricted devices
   }
 }
 

@@ -1,9 +1,19 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Platform } from 'react-native';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import { AppState, Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { api, LoginResponse, RegisterPayload, UserProfile } from '../services/api';
+import {
+  api,
+  AppNotificationItem,
+  LoginResponse,
+  RegisterPayload,
+  UserProfile,
+} from '../services/api';
 import { biometricService, BiometricCapability } from '../services/biometricService';
-import { syncLocalReminderNotifications } from '../services/notificationService';
+import {
+  presentImmediateCircleNotification,
+  registerForExpoPushToken,
+  syncLocalReminderNotifications,
+} from '../services/notificationService';
 
 export interface LoginOutcome {
   mfaRequired: boolean;
@@ -20,6 +30,8 @@ interface AuthContextType {
   requireDocPassword: boolean;
   docLockTimeoutSeconds: number;
   urgentReminderCount: number;
+  unreadCircleCount: number;
+  appNotifications: AppNotificationItem[];
   login: (email: string, password: string) => Promise<LoginOutcome>;
   registerAndLogin: (payload: RegisterPayload) => Promise<void>;
   completeTwoFactorLogin: (challengeToken: string, code: string, email: string) => Promise<void>;
@@ -29,6 +41,9 @@ interface AuthContextType {
   setDocLockTimeoutPreference: (seconds: number) => Promise<void>;
   setUrgentReminderCount: (count: number) => void;
   refreshReminderBadge: () => Promise<void>;
+  refreshAppNotifications: () => Promise<void>;
+  markAllAppNotificationsRead: () => Promise<void>;
+  markAppNotificationRead: (notificationId: string) => Promise<void>;
   updateUserProfileState: (profile: UserProfile) => void;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -49,6 +64,8 @@ const AuthContext = createContext<AuthContextType>({
   requireDocPassword: true,
   docLockTimeoutSeconds: 300,
   urgentReminderCount: 0,
+  unreadCircleCount: 0,
+  appNotifications: [],
   login: async () => ({ mfaRequired: false }),
   registerAndLogin: async () => {},
   completeTwoFactorLogin: async () => {},
@@ -58,6 +75,9 @@ const AuthContext = createContext<AuthContextType>({
   setDocLockTimeoutPreference: async () => {},
   setUrgentReminderCount: () => {},
   refreshReminderBadge: async () => {},
+  refreshAppNotifications: async () => {},
+  markAllAppNotificationsRead: async () => {},
+  markAppNotificationRead: async () => {},
   updateUserProfileState: () => {},
   logout: async () => {},
   refreshProfile: async () => {},
@@ -66,6 +86,7 @@ const AuthContext = createContext<AuthContextType>({
 const TOKEN_KEY = 'lifnory_auth_token';
 const DOC_PASSWORD_KEY = 'lifnory_require_doc_password';
 const DOC_LOCK_TIMEOUT_KEY = 'lifnory_doc_lock_seconds';
+const SEEN_NOTIF_IDS_KEY = 'lifnory_seen_notif_ids';
 
 const secureStorage = {
   async getItem(key: string): Promise<string | null> {
@@ -99,10 +120,77 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [requireDocPassword, setRequireDocPassword] = useState<boolean>(true);
   const [docLockTimeoutSeconds, setDocLockTimeoutSeconds] = useState<number>(300);
   const [urgentReminderCount, setUrgentReminderCount] = useState<number>(0);
+  const [unreadCircleCount, setUnreadCircleCount] = useState<number>(0);
+  const [appNotifications, setAppNotifications] = useState<AppNotificationItem[]>([]);
+  const expoPushTokenRef = useRef<string | null>(null);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+
+  const syncPushAndNotifications = useCallback(async (activeToken: string, triggerLocalForNew = true) => {
+    try {
+      if (!expoPushTokenRef.current) {
+        const pushTok = await registerForExpoPushToken();
+        if (pushTok) {
+          expoPushTokenRef.current = pushTok;
+          await api.registerPushToken(activeToken, pushTok, Platform.OS).catch(() => {});
+        }
+      }
+
+      const feed = await api.getNotifications(activeToken);
+      setUnreadCircleCount(feed.unreadCount);
+      setAppNotifications(feed.items);
+
+      if (seenNotifIdsRef.current.size === 0) {
+        const storedSeen = await secureStorage.getItem(SEEN_NOTIF_IDS_KEY);
+        if (storedSeen) {
+          try {
+            const parsed = JSON.parse(storedSeen) as string[];
+            parsed.forEach((id) => seenNotifIdsRef.current.add(id));
+          } catch {}
+        }
+      }
+
+      if (triggerLocalForNew) {
+        const newUnread = feed.items.filter((n) => !n.read && !seenNotifIdsRef.current.has(n.id));
+        for (const item of newUnread.slice(0, 3)) {
+          seenNotifIdsRef.current.add(item.id);
+          await presentImmediateCircleNotification(item.title, item.body, {
+            notificationId: item.id,
+            type: item.type,
+            targetRoute: item.targetRoute || '/(tabs)/circle',
+            resourceId: item.resourceId || '',
+          });
+        }
+        if (newUnread.length > 0) {
+          const compactIds = Array.from(seenNotifIdsRef.current).slice(-60);
+          await secureStorage.setItem(SEEN_NOTIF_IDS_KEY, JSON.stringify(compactIds));
+        }
+      }
+    } catch {}
+  }, []);
 
   useEffect(() => {
     initAuthAndBiometrics();
   }, []);
+
+  useEffect(() => {
+    if (!token) return;
+    syncPushAndNotifications(token, true);
+
+    const interval = setInterval(() => {
+      syncPushAndNotifications(token, true);
+    }, 20_000);
+
+    const appSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        syncPushAndNotifications(token, true);
+      }
+    });
+
+    return () => {
+      clearInterval(interval);
+      appSub.remove();
+    };
+  }, [token, syncPushAndNotifications]);
 
   const initAuthAndBiometrics = async () => {
     try {
@@ -277,10 +365,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
+    if (token && expoPushTokenRef.current) {
+      await api.unregisterPushToken(token, expoPushTokenRef.current);
+      expoPushTokenRef.current = null;
+    }
     await secureStorage.deleteItem(TOKEN_KEY);
     setToken(null);
     setUser(null);
     setUrgentReminderCount(0);
+    setUnreadCircleCount(0);
+    setAppNotifications([]);
   };
 
   const refreshProfile = async () => {
@@ -300,6 +394,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
   };
 
+  const refreshAppNotifications = async () => {
+    if (!token) return;
+    await syncPushAndNotifications(token, false);
+  };
+
+  const markAllAppNotificationsRead = async () => {
+    if (!token) return;
+    try {
+      await api.markAllNotificationsRead(token);
+      setUnreadCircleCount(0);
+      setAppNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    } catch {}
+  };
+
+  const markAppNotificationRead = async (notificationId: string) => {
+    if (!token) return;
+    try {
+      await api.markNotificationRead(token, notificationId);
+      setAppNotifications((prev) => {
+        const updated = prev.map((n) => (n.id === notificationId ? { ...n, read: true } : n));
+        setUnreadCircleCount(updated.filter((n) => !n.read).length);
+        return updated;
+      });
+    } catch {}
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -311,6 +431,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         requireDocPassword,
         docLockTimeoutSeconds,
         urgentReminderCount,
+        unreadCircleCount,
+        appNotifications,
         login,
         registerAndLogin,
         completeTwoFactorLogin,
@@ -320,6 +442,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setDocLockTimeoutPreference,
         setUrgentReminderCount,
         refreshReminderBadge,
+        refreshAppNotifications,
+        markAllAppNotificationsRead,
+        markAppNotificationRead,
         updateUserProfileState,
         logout,
         refreshProfile,

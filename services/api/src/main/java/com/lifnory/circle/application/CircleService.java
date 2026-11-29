@@ -12,6 +12,7 @@ import com.lifnory.circle.infrastructure.TrustedNomineeRepository;
 import com.lifnory.identity.application.EmailService;
 import com.lifnory.identity.domain.User;
 import com.lifnory.identity.infrastructure.UserRepository;
+import com.lifnory.notification.application.NotificationService;
 import com.lifnory.shared.exception.BadRequestException;
 import com.lifnory.shared.storage.DownloadAuthorization;
 import com.lifnory.shared.storage.ObjectStorage;
@@ -51,6 +52,7 @@ public class CircleService {
     private final ObjectStorage objectStorage;
     private final EmailService emailService;
     private final AuditLogService auditLogService;
+    private final NotificationService notificationService;
 
     @Transactional(readOnly = true)
     public List<MatchedContactDto> matchContacts(UUID currentUserId, ContactMatchRequest request) {
@@ -305,6 +307,17 @@ public class CircleService {
             );
         }
 
+        if (matchedUser != null) {
+            notificationService.notifyUser(
+                    matchedUser.getId(),
+                    "NOMINEE_ADDED",
+                    "Trusted Circle Invitation",
+                    owner.getFullName() + " added you as a trusted nominee (" + saved.getRelationship() + ").",
+                    "/(tabs)/circle?tab=NOMINATIONS",
+                    saved.getId()
+            );
+        }
+
         return mapNomineeSummary(saved, validCatIds, catNames, null);
     }
 
@@ -378,6 +391,15 @@ public class CircleService {
         nominee.setStatus(NomineeStatus.VERIFIED);
         nominee.setUpdatedAt(Instant.now());
         nomineeRepository.save(nominee);
+
+        notificationService.notifyUser(
+                nominee.getOwnerUserId(),
+                "NOMINATION_ACCEPTED",
+                "Trusted Nominee Verified",
+                user.getFullName() + " accepted your Trusted Circle invitation.",
+                "/(tabs)/circle?tab=NOMINEES",
+                nominee.getId()
+        );
     }
 
     @Transactional
@@ -438,6 +460,14 @@ public class CircleService {
                     saved.getReason(),
                     link.getDelayHours()
             );
+            notificationService.notifyUser(
+                    owner.getId(),
+                    "HANDOVER_REQUESTED",
+                    "Emergency Handover Requested",
+                    link.getNomineeName() + " requested emergency vault access (" + link.getDelayHours() + "h challenge).",
+                    "/(tabs)/circle?tab=NOMINEES",
+                    saved.getId()
+            );
         }
 
         return mapHandoverDto(
@@ -473,24 +503,8 @@ public class CircleService {
                 null
         );
 
-        nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
-            if (link.getNomineeEmail() != null) {
-                String ownerName = userRepository.findById(req.getOwnerUserId())
-                        .map(User::getFullName)
-                        .orElse("Vault Owner");
-                List<String> catNames = link.getOwnerVaultId() != null
-                        ? resolveCategoryNames(link.parsedAllowedCategoryIds(), loadCategoryNameMap(link.getOwnerVaultId()))
-                        : List.of();
-                emailService.sendEmergencyDecisionEmailAsync(
-                        link.getNomineeEmail(),
-                        link.getNomineeName(),
-                        ownerName,
-                        catNames,
-                        false,
-                        false
-                );
-            }
-        });
+        nomineeRepository.findById(req.getNomineeLinkId())
+                .ifPresent(link -> notifyNomineeDecision(link, req, false, false));
     }
 
     @Transactional
@@ -518,24 +532,8 @@ public class CircleService {
                 null
         );
 
-        nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
-            if (link.getNomineeEmail() != null) {
-                String ownerName = userRepository.findById(req.getOwnerUserId())
-                        .map(User::getFullName)
-                        .orElse("Vault Owner");
-                List<String> catNames = link.getOwnerVaultId() != null
-                        ? resolveCategoryNames(link.parsedAllowedCategoryIds(), loadCategoryNameMap(link.getOwnerVaultId()))
-                        : List.of();
-                emailService.sendEmergencyDecisionEmailAsync(
-                        link.getNomineeEmail(),
-                        link.getNomineeName(),
-                        ownerName,
-                        catNames,
-                        true,
-                        false
-                );
-            }
-        });
+        nomineeRepository.findById(req.getNomineeLinkId())
+                .ifPresent(link -> notifyNomineeDecision(link, req, true, false));
     }
 
     @Transactional
@@ -606,24 +604,8 @@ public class CircleService {
             req.setResolvedAt(now);
             handoverRepository.save(req);
 
-            nomineeRepository.findById(req.getNomineeLinkId()).ifPresent(link -> {
-                if (link.getNomineeEmail() != null) {
-                    String ownerName = userRepository.findById(req.getOwnerUserId())
-                            .map(User::getFullName)
-                            .orElse("Vault Owner");
-                    List<String> catNames = link.getOwnerVaultId() != null
-                            ? resolveCategoryNames(link.parsedAllowedCategoryIds(), loadCategoryNameMap(link.getOwnerVaultId()))
-                            : List.of();
-                    emailService.sendEmergencyDecisionEmailAsync(
-                            link.getNomineeEmail(),
-                            link.getNomineeName(),
-                            ownerName,
-                            catNames,
-                            true,
-                            true
-                    );
-                }
-            });
+            nomineeRepository.findById(req.getNomineeLinkId())
+                    .ifPresent(link -> notifyNomineeDecision(link, req, true, true));
             log.info("Auto-released emergency handover {} after challenge delay elapsed", req.getId());
         }
         return dueRequests.size();
@@ -721,13 +703,63 @@ public class CircleService {
         );
     }
 
+    private void notifyNomineeDecision(
+            TrustedNominee link,
+            EmergencyHandoverRequest req,
+            boolean approved,
+            boolean autoReleased
+    ) {
+        String ownerName = userRepository.findById(req.getOwnerUserId())
+                .map(User::getFullName)
+                .orElse("Vault Owner");
+
+        if (link.getNomineeEmail() != null) {
+            List<String> catNames = link.getOwnerVaultId() != null
+                    ? resolveCategoryNames(link.parsedAllowedCategoryIds(), loadCategoryNameMap(link.getOwnerVaultId()))
+                    : List.of();
+            emailService.sendEmergencyDecisionEmailAsync(
+                    link.getNomineeEmail(),
+                    link.getNomineeName(),
+                    ownerName,
+                    catNames,
+                    approved,
+                    autoReleased
+            );
+        }
+
+        UUID targetNomineeUserId = link.getNomineeUserId() != null
+                ? link.getNomineeUserId()
+                : req.getRequestedByUserId();
+        if (targetNomineeUserId != null) {
+            String type = approved ? "HANDOVER_APPROVED" : "HANDOVER_REJECTED";
+            String title = approved ? "Emergency Access Approved" : "Emergency Access Declined";
+            String body = approved
+                    ? (autoReleased
+                        ? "Challenge delay elapsed — emergency vault access from " + ownerName + " is now unlocked."
+                        : ownerName + " approved and unlocked your permitted vault documents.")
+                    : ownerName + " declined your emergency handover request.";
+            String route = approved
+                    ? "/circle/handover/" + req.getId()
+                    : "/(tabs)/circle?tab=NOMINATIONS";
+
+            notificationService.notifyUser(
+                    targetNomineeUserId,
+                    type,
+                    title,
+                    body,
+                    route,
+                    req.getId()
+            );
+        }
+    }
+
     private static Set<String> normalizeHashSet(List<String> hashes) {
         if (hashes == null || hashes.isEmpty()) return Set.of();
         return hashes.stream()
                 .filter(Objects::nonNull)
                 .map(h -> h.trim().toLowerCase())
                 .filter(h -> h.length() == 64)
-                .limit(500)
+                .limit(1000)
                 .collect(Collectors.toSet());
     }
 

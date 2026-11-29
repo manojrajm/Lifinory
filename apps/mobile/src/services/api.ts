@@ -324,6 +324,22 @@ export interface HandoverDocumentItem {
   createdAt: string;
 }
 
+export interface AppNotificationItem {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  targetRoute?: string | null;
+  resourceId?: string | null;
+  read: boolean;
+  createdAt: string;
+}
+
+export interface NotificationFeedResponse {
+  unreadCount: number;
+  items: AppNotificationItem[];
+}
+
 /**
  * Formats byte count into a human-readable string (e.g., "1.4 MB", "420 KB").
  */
@@ -998,6 +1014,49 @@ export const api = {
     const query = category && category !== 'ALL' ? `?category=${encodeURIComponent(category)}` : '';
     return jsonRequest<AuditLogItem[]>(`/security/audit${query}`, {
       method: 'GET',
+      token,
+    });
+  },
+
+  async registerPushToken(
+    token: string,
+    expoPushToken: string,
+    platform: string
+  ): Promise<void> {
+    await jsonRequest<{ message: string }>('/notifications/push-token', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ expoPushToken, platform }),
+    });
+  },
+
+  async unregisterPushToken(token: string, expoPushToken: string): Promise<void> {
+    await fetch(
+      `${API_BASE_URL}/notifications/push-token?token=${encodeURIComponent(expoPushToken)}`,
+      {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    ).catch(() => {});
+  },
+
+  async getNotifications(token: string): Promise<NotificationFeedResponse> {
+    return jsonRequest<NotificationFeedResponse>('/notifications', {
+      method: 'GET',
+      token,
+    });
+  },
+
+  async markAllNotificationsRead(token: string): Promise<void> {
+    await jsonRequest<{ message: string }>('/notifications/read-all', {
+      method: 'POST',
+      token,
+    });
+  },
+
+  async markNotificationRead(token: string, notificationId: string): Promise<void> {
+    await jsonRequest<{ message: string }>(`/notifications/${notificationId}/read`, {
+      method: 'POST',
       token,
     });
   },

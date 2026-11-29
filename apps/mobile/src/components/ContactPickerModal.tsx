@@ -58,6 +58,17 @@ async function sha256(value: string): Promise<string> {
   return Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, value);
 }
 
+const HASH_BATCH_SIZE = 400;
+const HASH_CONCURRENCY = 40;
+
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
 /**
  * Searchable address-book contact picker that hashes normalized emails/phones locally
  * via SHA-256 and detects registered LiFNORY users without uploading raw contact lists.
@@ -72,6 +83,7 @@ export function ContactPickerModal({
   const [loading, setLoading] = useState(false);
   const [permissionDenied, setPermissionDenied] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [matchWarning, setMatchWarning] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [rows, setRows] = useState<InternalContactRow[]>([]);
 
@@ -79,6 +91,7 @@ export function ContactPickerModal({
     setLoading(true);
     setPermissionDenied(false);
     setErrorMsg('');
+    setMatchWarning('');
 
     try {
       const { status } = await Contacts.requestPermissionsAsync();
@@ -101,25 +114,21 @@ export function ContactPickerModal({
         }
       );
 
-      const parsed: Array<{
+      interface PendingContactEntry {
         id: string;
         name: string;
         email?: string;
         phoneDisplay?: string;
         phoneE164?: string;
-        emailHashes: string[];
-        phoneHashes: string[];
-      }> = [];
+        validEmails: string[];
+        validTails: string[];
+      }
 
-      const emailHashSet = new Set<string>();
-      const phoneHashSet = new Set<string>();
+      const rawEntries: PendingContactEntry[] = [];
+      const uniqueEmailSet = new Set<string>();
+      const uniqueTailSet = new Set<string>();
 
       for (const item of details || []) {
-        const displayName = (
-          item.fullName ||
-          [item.givenName, item.familyName].filter(Boolean).join(' ')
-        ).trim();
-
         const validEmails = (item.emails || [])
           .map((e) => e.address?.trim().toLowerCase())
           .filter((e): e is string => Boolean(e));
@@ -131,63 +140,92 @@ export function ContactPickerModal({
         const primaryPhone = validPhones[0];
         const phoneE164 = normalizePhoneE164(primaryPhone);
 
-        if (!displayName || (!primaryEmail && !phoneE164)) {
+        if (!primaryEmail && !phoneE164) {
           continue;
         }
 
-        const emailHashes: string[] = [];
-        for (const em of validEmails) {
-          const h = await sha256(em);
-          emailHashes.push(h);
-          if (emailHashSet.size < 450) emailHashSet.add(h);
-        }
+        const displayName = (
+          item.fullName ||
+          [item.givenName, item.familyName].filter(Boolean).join(' ') ||
+          primaryPhone ||
+          primaryEmail ||
+          'Unnamed Contact'
+        ).trim();
 
-        const phoneHashes: string[] = [];
-        for (const ph of validPhones) {
-          const tail = extractPhoneTail(ph);
-          if (!tail) continue;
-          const h = await sha256(tail);
-          phoneHashes.push(h);
-          if (phoneHashSet.size < 450) phoneHashSet.add(h);
-        }
+        const validTails = validPhones
+          .map((ph) => extractPhoneTail(ph))
+          .filter((t): t is string => Boolean(t));
 
-        parsed.push({
+        validEmails.forEach((em) => uniqueEmailSet.add(em));
+        validTails.forEach((t) => uniqueTailSet.add(t));
+
+        rawEntries.push({
           id: item.id || `${displayName}-${primaryEmail || phoneE164}`,
           name: displayName,
           email: primaryEmail,
           phoneDisplay: primaryPhone,
           phoneE164,
-          emailHashes,
-          phoneHashes,
+          validEmails,
+          validTails,
         });
       }
 
+      // Compute SHA-256 once per unique email/tail in parallel batches (never truncating at 450 contacts)
+      const emailToHash = new Map<string, string>();
+      for (const batch of chunkArray(Array.from(uniqueEmailSet), HASH_CONCURRENCY)) {
+        const hashed = await Promise.all(batch.map(async (val) => [val, await sha256(val)] as const));
+        hashed.forEach(([val, h]) => emailToHash.set(val, h));
+      }
+
+      const tailToHash = new Map<string, string>();
+      for (const batch of chunkArray(Array.from(uniqueTailSet), HASH_CONCURRENCY)) {
+        const hashed = await Promise.all(batch.map(async (val) => [val, await sha256(val)] as const));
+        hashed.forEach(([val, h]) => tailToHash.set(val, h));
+      }
+
+      const allEmailHashes = Array.from(emailToHash.values());
+      const allPhoneHashes = Array.from(tailToHash.values());
       const matchByHash = new Map<string, MatchedContactItem>();
-      if (token && (emailHashSet.size > 0 || phoneHashSet.size > 0)) {
+
+      if (token && (allEmailHashes.length > 0 || allPhoneHashes.length > 0)) {
+        const emailBatches = chunkArray(allEmailHashes, HASH_BATCH_SIZE);
+        const phoneBatches = chunkArray(allPhoneHashes, HASH_BATCH_SIZE);
+        const batchCount = Math.max(emailBatches.length, phoneBatches.length);
+
         try {
-          const matches = await api.matchCircleContacts(
-            token,
-            Array.from(emailHashSet),
-            Array.from(phoneHashSet)
+          const responses = await Promise.all(
+            Array.from({ length: batchCount }, (_, idx) =>
+              api.matchCircleContacts(token, emailBatches[idx] || [], phoneBatches[idx] || [])
+            )
           );
-          for (const m of matches) {
-            matchByHash.set(m.hash, m);
+          for (const matches of responses) {
+            for (const m of matches) {
+              matchByHash.set(m.hash, m);
+            }
           }
-        } catch {
-          // Non-fatal: still let user select from address book manually
+        } catch (err: any) {
+          setMatchWarning(
+            err?.message || 'Could not match some contacts against LiFNORY right now.'
+          );
         }
       }
 
-      const enriched: InternalContactRow[] = parsed.map((entry) => {
+      const enriched: InternalContactRow[] = rawEntries.map((entry) => {
         let matchedUser: MatchedContactItem | undefined;
-        for (const h of entry.emailHashes) {
-          matchedUser = matchByHash.get(h);
-          if (matchedUser) break;
-        }
-        if (!matchedUser) {
-          for (const h of entry.phoneHashes) {
+        for (const em of entry.validEmails) {
+          const h = emailToHash.get(em);
+          if (h) {
             matchedUser = matchByHash.get(h);
             if (matchedUser) break;
+          }
+        }
+        if (!matchedUser) {
+          for (const tail of entry.validTails) {
+            const h = tailToHash.get(tail);
+            if (h) {
+              matchedUser = matchByHash.get(h);
+              if (matchedUser) break;
+            }
           }
         }
 
@@ -282,6 +320,18 @@ export function ContactPickerModal({
             </TouchableOpacity>
           ) : null}
         </View>
+
+        {matchWarning ? (
+          <TouchableOpacity
+            style={styles.matchWarnBanner}
+            onPress={loadAndMatchContacts}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="warning-outline" size={16} color="#FBBF24" />
+            <Text style={styles.matchWarnText}>{matchWarning}</Text>
+            <Text style={styles.matchWarnRetry}>Retry</Text>
+          </TouchableOpacity>
+        ) : null}
 
         {loading ? (
           <View style={styles.centerState}>
@@ -545,5 +595,29 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
+  },
+  matchWarnBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+  },
+  matchWarnText: {
+    flex: 1,
+    color: '#FDE68A',
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  matchWarnRetry: {
+    color: '#FBBF24',
+    fontSize: 11.5,
+    fontWeight: '800',
   },
 });
