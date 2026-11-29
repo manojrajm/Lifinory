@@ -28,5 +28,10 @@ public record InitiateUploadRequest(
     Long sizeBytes,
 
     LocalDate issueDate,
-    LocalDate expiryDate
+    LocalDate expiryDate,
+    Boolean encrypted,
+    String encryptionAlgo,
+    String wrappedDek,
+    String ivBase64,
+    Long plaintextSizeBytes
 ) {}

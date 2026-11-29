@@ -43,6 +43,21 @@ public class DocumentVersion {
     @Column(name = "encryption_algorithm", length = 40)
     private String encryptionAlgorithm = "AES-256-GCM";
 
+    @Column(name = "is_encrypted", nullable = false)
+    private boolean encrypted = false;
+
+    @Column(name = "client_encryption_algo", length = 40)
+    private String clientEncryptionAlgo;
+
+    @Column(name = "wrapped_dek", columnDefinition = "TEXT")
+    private String wrappedDek;
+
+    @Column(name = "iv_base64", length = 64)
+    private String ivBase64;
+
+    @Column(name = "plaintext_size_bytes")
+    private Long plaintextSizeBytes;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "upload_status", nullable = false, length = 20)
     private VersionUploadStatus uploadStatus = VersionUploadStatus.PENDING;

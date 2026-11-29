@@ -75,6 +75,7 @@ export interface VaultDocument {
   documentType: string;
   expiryDate?: string;
   sizeBytes: number;
+  encrypted?: boolean;
   status: string;
   createdAt: string;
 }
@@ -93,6 +94,11 @@ export interface DocumentDetailResponse {
   originalFilename?: string;
   contentType?: string;
   sizeBytes: number;
+  encrypted?: boolean;
+  encryptionAlgo?: string | null;
+  wrappedDek?: string | null;
+  ivBase64?: string | null;
+  plaintextSizeBytes?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -107,6 +113,11 @@ export interface InitiateUploadPayload {
   sizeBytes: number;
   issueDate?: string;
   expiryDate?: string;
+  encrypted?: boolean;
+  encryptionAlgo?: string;
+  wrappedDek?: string;
+  ivBase64?: string;
+  plaintextSizeBytes?: number;
 }
 
 export interface InitiateUploadResponse {

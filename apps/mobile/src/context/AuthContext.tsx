@@ -14,6 +14,7 @@ import {
   registerForExpoPushToken,
   syncLocalReminderNotifications,
 } from '../services/notificationService';
+import { clearAllOfflineDocuments } from '../services/offlineVaultService';
 
 export interface LoginOutcome {
   mfaRequired: boolean;
@@ -369,6 +370,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await api.unregisterPushToken(token, expoPushTokenRef.current);
       expoPushTokenRef.current = null;
     }
+    await clearAllOfflineDocuments().catch(() => {});
     await secureStorage.deleteItem(TOKEN_KEY);
     setToken(null);
     setUser(null);

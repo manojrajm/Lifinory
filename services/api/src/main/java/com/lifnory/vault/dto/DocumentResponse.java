@@ -18,6 +18,11 @@ public record DocumentResponse(
     String originalFilename,
     String contentType,
     long sizeBytes,
+    boolean encrypted,
+    String encryptionAlgo,
+    String wrappedDek,
+    String ivBase64,
+    Long plaintextSizeBytes,
     Instant createdAt,
     Instant updatedAt
 ) {}

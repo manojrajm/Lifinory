@@ -11,6 +11,7 @@ public record DocumentSummaryResponse(
     String documentType,
     LocalDate expiryDate,
     long sizeBytes,
+    boolean encrypted,
     String status,
     Instant createdAt
 ) {}

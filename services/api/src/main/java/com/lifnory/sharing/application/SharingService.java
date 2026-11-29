@@ -65,6 +65,11 @@ public class SharingService {
 
         DocumentVersion version = documentVersionRepository.findById(doc.getCurrentVersionId())
                 .orElseThrow(() -> new BadRequestException("Active document version not found."));
+        if (version.isEncrypted()) {
+            throw new BadRequestException(
+                    "Zero-Knowledge encrypted documents cannot be opened in public browser links. Use 'Share File Copy' instead."
+            );
+        }
 
         DocumentShareLink link = new DocumentShareLink();
         link.setOwnerUserId(ownerUserId);

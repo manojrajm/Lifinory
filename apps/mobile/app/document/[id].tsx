@@ -29,6 +29,14 @@ import {
   VaultCategory,
   formatBytes,
 } from '../../src/services/api';
+import { decryptFileToCache } from '../../src/services/e2eeService';
+import {
+  getOfflineDocument,
+  OfflinePinnedDoc,
+  openOfflineDecryptedCacheUri,
+  pinDocumentOffline,
+  unpinDocumentOffline,
+} from '../../src/services/offlineVaultService';
 
 const SESSION_UNLOCK_SECONDS = 300; // 5-minute auto-lock privacy timer
 
@@ -100,6 +108,10 @@ export default function DocumentViewerScreen() {
   const [doc, setDoc] = useState<DocumentDetailResponse | null>(null);
   const [categoryName, setCategoryName] = useState<string>('General Vault');
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [decryptedLocalUri, setDecryptedLocalUri] = useState<string | null>(null);
+  const [pinnedOffline, setPinnedOffline] = useState<OfflinePinnedDoc | null>(null);
+  const [pinningOffline, setPinningOffline] = useState(false);
+  const [isOfflineMode, setIsOfflineMode] = useState(false);
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -111,6 +123,7 @@ export default function DocumentViewerScreen() {
   const lockNow = useCallback(() => {
     setIsUnlocked(false);
     setDownloadUrl(null);
+    setDecryptedLocalUri(null);
     setDoc(null);
     setPasswordInput('');
     setVerifyError('');
@@ -140,6 +153,9 @@ export default function DocumentViewerScreen() {
     setLoading(true);
 
     const load = async () => {
+      const offlineEntry = await getOfflineDocument(id);
+      if (!cancelled) setPinnedOffline(offlineEntry);
+
       try {
         const [detail, auth, cats] = await Promise.all([
           api.getDocument(token, id),
@@ -149,12 +165,77 @@ export default function DocumentViewerScreen() {
         if (cancelled) return;
         setDoc(detail);
         setDownloadUrl(auth.downloadUrl);
+        setIsOfflineMode(false);
         setImageError(false);
         if (detail.categoryId) {
           const match = cats.find((c: VaultCategory) => c.id === detail.categoryId);
           if (match) setCategoryName(match.name);
         }
+
+        if (detail.encrypted && detail.wrappedDek && detail.ivBase64) {
+          if (offlineEntry) {
+            const plainUri = await openOfflineDecryptedCacheUri(offlineEntry);
+            if (!cancelled) setDecryptedLocalUri(plainUri);
+          } else if (Platform.OS !== 'web') {
+            const encCache = new File(Paths.cache, `enc_dl_${detail.id}_${Date.now()}.enc`);
+            await File.downloadFileAsync(auth.downloadUrl, encCache, { idempotent: true });
+            const targetName =
+              detail.originalFilename || `${detail.displayName}${inferExtension(detail.contentType)}`;
+            const plainUri = await decryptFileToCache(
+              encCache.uri,
+              targetName,
+              detail.wrappedDek,
+              detail.ivBase64
+            );
+            try {
+              encCache.delete();
+            } catch {}
+            if (!cancelled) setDecryptedLocalUri(plainUri);
+          } else {
+            const plainUri = await decryptFileToCache(
+              auth.downloadUrl,
+              detail.originalFilename || detail.displayName,
+              detail.wrappedDek,
+              detail.ivBase64
+            );
+            if (!cancelled) setDecryptedLocalUri(plainUri);
+          }
+        } else if (offlineEntry) {
+          const plainUri = await openOfflineDecryptedCacheUri(offlineEntry);
+          if (!cancelled) setDecryptedLocalUri(plainUri);
+        } else {
+          setDecryptedLocalUri(null);
+        }
       } catch (err: any) {
+        if (offlineEntry && !cancelled) {
+          try {
+            const plainUri = await openOfflineDecryptedCacheUri(offlineEntry);
+            if (cancelled) return;
+            setIsOfflineMode(true);
+            setCategoryName(offlineEntry.categoryName);
+            setDecryptedLocalUri(plainUri);
+            setDoc({
+              id: offlineEntry.docId,
+              vaultId: 'offline',
+              categoryId: offlineEntry.categoryId,
+              displayName: offlineEntry.displayName,
+              documentType: offlineEntry.documentType,
+              expiryDate: offlineEntry.expiryDate,
+              status: 'ACTIVE',
+              currentVersionNumber: 1,
+              originalFilename: offlineEntry.originalFilename,
+              contentType: offlineEntry.contentType,
+              sizeBytes: offlineEntry.sizeBytes,
+              encrypted: offlineEntry.isEncrypted,
+              wrappedDek: offlineEntry.wrappedDek,
+              ivBase64: offlineEntry.ivBase64,
+              createdAt: offlineEntry.pinnedAt,
+              updatedAt: offlineEntry.pinnedAt,
+            });
+            setImageError(false);
+            return;
+          } catch {}
+        }
         if (!cancelled) {
           Alert.alert('Vault Error', err.message || 'Could not load document.');
         }
@@ -231,7 +312,11 @@ export default function DocumentViewerScreen() {
   };
 
   const downloadToLocalCache = async (): Promise<File | null> => {
-    if (!downloadUrl || !doc) return null;
+    if (!doc) return null;
+    if (decryptedLocalUri && Platform.OS !== 'web') {
+      return new File(decryptedLocalUri);
+    }
+    if (!downloadUrl) return null;
     const baseName =
       doc.originalFilename || `${doc.displayName}${inferExtension(doc.contentType)}`;
     const safeFilename = baseName.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -239,10 +324,41 @@ export default function DocumentViewerScreen() {
     return File.downloadFileAsync(downloadUrl, destination, { idempotent: true });
   };
 
+  const handleToggleOfflinePin = async () => {
+    if (!doc) return;
+    if (pinnedOffline) {
+      setPinningOffline(true);
+      try {
+        await unpinDocumentOffline(doc.id);
+        setPinnedOffline(null);
+      } finally {
+        setPinningOffline(false);
+      }
+      return;
+    }
+
+    if (!downloadUrl) {
+      Alert.alert('Offline Unavailable', 'Connect to the internet first to download and pin.');
+      return;
+    }
+
+    setPinningOffline(true);
+    try {
+      const entry = await pinDocumentOffline(doc, categoryName, downloadUrl);
+      setPinnedOffline(entry);
+      Alert.alert('Saved for Offline Use', `"${doc.displayName}" is now encrypted locally on this device.`);
+    } catch (err: any) {
+      Alert.alert('Offline Pin Failed', err?.message || 'Could not save document offline.');
+    } finally {
+      setPinningOffline(false);
+    }
+  };
+
   const handlePreviewNative = async () => {
-    if (!downloadUrl || !doc) return;
+    if (!doc || (!downloadUrl && !decryptedLocalUri)) return;
     if (Platform.OS === 'web') {
-      Linking.openURL(downloadUrl);
+      const target = decryptedLocalUri || downloadUrl;
+      if (target) Linking.openURL(target);
       return;
     }
 
@@ -275,9 +391,10 @@ export default function DocumentViewerScreen() {
   };
 
   const executeShareOrSave = async () => {
-    if (!downloadUrl || !doc) return;
+    if (!doc || (!downloadUrl && !decryptedLocalUri)) return;
     if (Platform.OS === 'web') {
-      Linking.openURL(downloadUrl);
+      const target = decryptedLocalUri || downloadUrl;
+      if (target) Linking.openURL(target);
       return;
     }
 
@@ -295,38 +412,47 @@ export default function DocumentViewerScreen() {
         Alert.alert('Downloaded', `Saved to cache: ${localFile.uri}`);
       }
     } catch (err: any) {
-      Alert.alert('Download Failed', err.message || 'Could not download file from MinIO S3.');
+      Alert.alert('Download Failed', err.message || 'Could not download file from S3.');
     } finally {
       setDownloading(false);
     }
   };
 
   const handleShareOrSave = () => {
-    if (!downloadUrl || !doc) return;
-    Alert.alert('Share Document', `Choose how to share "${doc.displayName}":`, [
-      {
+    if (!doc || (!downloadUrl && !decryptedLocalUri)) return;
+    const options: { text: string; onPress?: () => void; style?: 'cancel' | 'destructive' }[] = [];
+    if (!doc.encrypted && !isOfflineMode) {
+      options.push({
         text: 'Time-Limited Share Link (Recommended)',
         onPress: () => {
           setPendingShareMode('LINK');
           setShareAuthVisible(true);
         },
+      });
+    }
+    options.push({
+      text: doc.encrypted ? 'Decrypt & Export File Copy' : 'Save / Export Raw File',
+      onPress: () => {
+        setPendingShareMode('FILE');
+        setShareAuthVisible(true);
       },
-      {
-        text: 'Save / Export Raw File',
-        onPress: () => {
-          setPendingShareMode('FILE');
-          setShareAuthVisible(true);
-        },
-      },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    });
+    options.push({ text: 'Cancel', style: 'cancel' });
+
+    Alert.alert(
+      'Share Document',
+      doc.encrypted
+        ? `"${doc.displayName}" is Zero-Knowledge encrypted — decrypt locally to share or save a copy.`
+        : `Choose how to share "${doc.displayName}":`,
+      options
+    );
   };
 
   const handleDelete = () => {
     if (!token || !doc) return;
     Alert.alert(
       'Delete Document',
-      `Permanently remove "${doc.displayName}" from your vault and MinIO S3 storage?`,
+      `Permanently remove "${doc.displayName}" from your vault and S3 storage?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -336,6 +462,7 @@ export default function DocumentViewerScreen() {
             setDeleting(true);
             try {
               await api.deleteDocument(token, doc.id);
+              await unpinDocumentOffline(doc.id).catch(() => {});
               router.replace('/(tabs)/vault');
             } catch (err: any) {
               Alert.alert('Delete Failed', err.message || 'Could not delete document.');
@@ -536,10 +663,10 @@ export default function DocumentViewerScreen() {
             <View style={[styles.reticle, styles.reticleBL]} pointerEvents="none" />
             <View style={[styles.reticle, styles.reticleBR]} pointerEvents="none" />
 
-            {isImage && downloadUrl && !imageError ? (
+            {isImage && (decryptedLocalUri || downloadUrl) && !imageError ? (
               <TouchableOpacity activeOpacity={0.92} onPress={handlePreviewNative}>
                 <Image
-                  source={{ uri: downloadUrl }}
+                  source={{ uri: decryptedLocalUri || downloadUrl! }}
                   style={styles.previewImage}
                   resizeMode="contain"
                   onError={() => setImageError(true)}
@@ -575,10 +702,57 @@ export default function DocumentViewerScreen() {
               </View>
               <View style={styles.integrityBadge}>
                 <Ionicons name="shield-checkmark" size={13} color="#4ADE80" />
-                <Text style={styles.integrityText}>AES-256 • S3 Verified</Text>
+                <Text style={styles.integrityText}>
+                  {doc.encrypted ? 'Zero-Knowledge E2EE' : 'AES-256 • S3 Verified'}
+                </Text>
               </View>
             </View>
           </View>
+
+          {Platform.OS !== 'web' && (
+            <View style={styles.offlineCard}>
+              <View style={styles.offlineIconCircle}>
+                <Ionicons
+                  name={pinnedOffline ? 'cloud-done' : 'cloud-download-outline'}
+                  size={18}
+                  color={pinnedOffline ? '#4ADE80' : '#38BDF8'}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.offlineCardTitle}>
+                  {pinnedOffline
+                    ? isOfflineMode
+                      ? 'Viewing from Offline Vault'
+                      : 'Available Offline'
+                    : 'Save for Offline Access'}
+                </Text>
+                <Text style={styles.offlineCardSub}>
+                  {pinnedOffline
+                    ? 'Encrypted on this device for zero-network emergencies'
+                    : 'Keep an encrypted local copy when internet is unavailable'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.offlineActionBtn, pinnedOffline && styles.offlineActionBtnPinned]}
+                onPress={handleToggleOfflinePin}
+                disabled={pinningOffline}
+                activeOpacity={0.82}
+              >
+                {pinningOffline ? (
+                  <ActivityIndicator size="small" color="#38BDF8" />
+                ) : (
+                  <Text
+                    style={[
+                      styles.offlineActionText,
+                      pinnedOffline && { color: '#4ADE80' },
+                    ]}
+                  >
+                    {pinnedOffline ? 'Pinned ✓' : 'Pin Offline'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          )}
 
           {/* 3-Button Glass Quick Actions Dock */}
           <Text style={styles.sectionLabel}>QUICK ACTIONS</Text>
@@ -1178,5 +1352,51 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: 0.8,
+  },
+  offlineCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(13, 27, 51, 0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.25)',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 16,
+  },
+  offlineIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: 'rgba(56, 189, 248, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  offlineCardTitle: {
+    color: '#F8FAFC',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  offlineCardSub: {
+    color: '#94A3B8',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  offlineActionBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: 'rgba(14, 165, 233, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.4)',
+  },
+  offlineActionBtnPinned: {
+    backgroundColor: 'rgba(34, 197, 94, 0.14)',
+    borderColor: 'rgba(74, 222, 128, 0.45)',
+  },
+  offlineActionText: {
+    color: '#38BDF8',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
 });

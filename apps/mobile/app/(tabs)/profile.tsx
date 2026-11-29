@@ -9,6 +9,7 @@ import {
   Alert,
   Image,
   Modal,
+  Share,
   TextInput,
   ActivityIndicator,
 } from 'react-native';
@@ -20,6 +21,8 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../src/context/AuthContext';
 import { api, formatBytes } from '../../src/services/api';
+import { CREATOR_PROFILE } from '../../src/constants/creatorProfile';
+import { CreatorProfileModal } from '../../src/components/CreatorProfileModal';
 
 const FIXED_AVATAR_PX = 512;
 const LOCK_TIMER_OPTIONS = [
@@ -54,6 +57,17 @@ export default function ProfileScreen() {
   const [editName, setEditName] = useState('');
   const [editPhone, setEditPhone] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
+  const [creatorModalVisible, setCreatorModalVisible] = useState(false);
+
+  const handleShareApk = async () => {
+    try {
+      await Share.share({
+        title: `${CREATOR_PROFILE.appName} ${CREATOR_PROFILE.appVersion}`,
+        message: `Check out ${CREATOR_PROFILE.appName} (${CREATOR_PROFILE.appVersion}) — secure personal document vault & emergency handover app:\n${CREATOR_PROFILE.shareApkUrl}`,
+        url: CREATOR_PROFILE.shareApkUrl,
+      });
+    } catch {}
+  };
 
   // Refresh latest profile metadata (storage quota, session count, 2FA/recovery state) on focus
   useFocusEffect(
@@ -601,7 +615,47 @@ export default function ProfileScreen() {
         <Text style={styles.logoutText}>LOG OUT OF VAULT</Text>
       </TouchableOpacity>
 
-      <Text style={styles.versionNote}>LiFNORY Sovereign Vault v1.1.0</Text>
+      {/* Share APK & Creator Profile Pills */}
+      <TouchableOpacity style={styles.footerActionPill} onPress={handleShareApk} activeOpacity={0.82}>
+        <View style={[styles.footerPillIconBox, { backgroundColor: 'rgba(14, 165, 233, 0.16)' }]}>
+          <Ionicons name="rocket-outline" size={17} color="#38BDF8" />
+        </View>
+        <Text style={styles.footerPillMain} numberOfLines={1}>
+          Share {CREATOR_PROFILE.appName}{' '}
+          <Text style={styles.footerPillMuted}>• {CREATOR_PROFILE.appVersion} APK</Text>
+        </Text>
+        <View style={styles.footerPillCtaRow}>
+          <Text style={styles.footerPillCta}>Share</Text>
+          <Ionicons name="chevron-forward" size={14} color="#38BDF8" />
+        </View>
+      </TouchableOpacity>
+
+      <TouchableOpacity
+        style={styles.footerActionPill}
+        onPress={() => setCreatorModalVisible(true)}
+        activeOpacity={0.82}
+      >
+        <View style={[styles.footerPillIconBox, { backgroundColor: 'rgba(245, 158, 11, 0.16)' }]}>
+          <Ionicons name="code-slash-outline" size={17} color="#FBBF24" />
+        </View>
+        <Text style={styles.footerPillMain} numberOfLines={1}>
+          {CREATOR_PROFILE.name}{' '}
+          <Text style={styles.footerPillMuted}>• Lead Architect</Text>
+        </Text>
+        <View style={styles.footerPillCtaRow}>
+          <Text style={styles.footerPillCta}>View Profile</Text>
+          <Ionicons name="chevron-forward" size={14} color="#38BDF8" />
+        </View>
+      </TouchableOpacity>
+
+      <Text style={styles.versionNote}>
+        {CREATOR_PROFILE.appName} • {CREATOR_PROFILE.appVersion}
+      </Text>
+
+      <CreatorProfileModal
+        visible={creatorModalVisible}
+        onClose={() => setCreatorModalVisible(false)}
+      />
 
       {/* Edit Profile Modal */}
       <Modal visible={editModalVisible} transparent animationType="fade">
@@ -845,7 +899,46 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   logoutText: { color: '#EF4444', fontSize: 13, fontWeight: '700', letterSpacing: 1 },
-  versionNote: { color: '#475569', fontSize: 11, textAlign: 'center', letterSpacing: 0.8 },
+  footerActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    backgroundColor: 'rgba(13, 27, 51, 0.85)',
+    borderWidth: 1,
+    borderColor: '#1E3A5F',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginBottom: 10,
+  },
+  footerPillIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  footerPillMain: {
+    flex: 1,
+    color: '#F8FAFC',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  footerPillMuted: {
+    color: '#94A3B8',
+    fontWeight: '500',
+  },
+  footerPillCtaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  footerPillCta: {
+    color: '#38BDF8',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  versionNote: { color: '#64748B', fontSize: 11.5, textAlign: 'center', letterSpacing: 0.8, marginTop: 4 },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(2, 6, 14, 0.84)',

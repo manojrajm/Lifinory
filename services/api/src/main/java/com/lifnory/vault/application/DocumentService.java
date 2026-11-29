@@ -87,11 +87,26 @@ public class DocumentService {
                 request.contentType(),
                 request.sizeBytes()
         );
+        if (Boolean.TRUE.equals(request.encrypted())) {
+            version.setEncrypted(true);
+            version.setClientEncryptionAlgo(
+                    request.encryptionAlgo() != null && !request.encryptionAlgo().isBlank()
+                            ? request.encryptionAlgo().trim()
+                            : "AES-256-GCM-V1"
+            );
+            version.setWrappedDek(request.wrappedDek());
+            version.setIvBase64(request.ivBase64());
+            version.setPlaintextSizeBytes(request.plaintextSizeBytes());
+        }
         version = documentVersionRepository.save(version);
+
+        String uploadContentType = Boolean.TRUE.equals(request.encrypted())
+                ? "application/octet-stream"
+                : request.contentType();
 
         UploadAuthorization uploadAuth = objectStorage.createUploadAuthorization(
                 objectKey,
-                request.contentType(),
+                uploadContentType,
                 request.sizeBytes(),
                 publicEndpointOverride
         );
@@ -248,10 +263,14 @@ public class DocumentService {
 
         return docs.stream().map(d -> {
             long size = 0;
+            boolean encrypted = false;
             if (d.getCurrentVersionId() != null) {
-                size = documentVersionRepository.findById(d.getCurrentVersionId())
-                        .map(DocumentVersion::getSizeBytes)
-                        .orElse(0L);
+                var optVer = documentVersionRepository.findById(d.getCurrentVersionId());
+                if (optVer.isPresent()) {
+                    DocumentVersion v = optVer.get();
+                    size = v.getPlaintextSizeBytes() != null ? v.getPlaintextSizeBytes() : v.getSizeBytes();
+                    encrypted = v.isEncrypted();
+                }
             }
             return new DocumentSummaryResponse(
                     d.getId(),
@@ -260,6 +279,7 @@ public class DocumentService {
                     d.getDocumentType(),
                     d.getExpiryDate(),
                     size,
+                    encrypted,
                     d.getStatus().name(),
                     d.getCreatedAt()
             );
@@ -279,6 +299,9 @@ public class DocumentService {
     }
 
     private DocumentResponse mapToResponse(Document doc, DocumentVersion version) {
+        long resolvedSize = version != null
+                ? (version.getPlaintextSizeBytes() != null ? version.getPlaintextSizeBytes() : version.getSizeBytes())
+                : 0L;
         return new DocumentResponse(
                 doc.getId(),
                 doc.getVaultId(),
@@ -292,7 +315,12 @@ public class DocumentService {
                 version != null ? version.getVersionNumber() : 1,
                 version != null ? version.getOriginalFilename() : null,
                 version != null ? version.getContentType() : null,
-                version != null ? version.getSizeBytes() : 0L,
+                resolvedSize,
+                version != null && version.isEncrypted(),
+                version != null ? version.getClientEncryptionAlgo() : null,
+                version != null ? version.getWrappedDek() : null,
+                version != null ? version.getIvBase64() : null,
+                version != null ? version.getPlaintextSizeBytes() : null,
                 doc.getCreatedAt(),
                 doc.getUpdatedAt()
         );

@@ -19,6 +19,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { api, VaultCategory, VaultDocument, formatBytes } from '../../src/services/api';
 import { CATEGORY_ORDER, CATEGORY_IMAGES } from '../../src/constants/categories';
 import { categoryZoomId } from '../../src/constants/transitionState';
+import { listOfflineDocuments } from '../../src/services/offlineVaultService';
 
 const FIVE_GB_BYTES = 5 * 1024 * 1024 * 1024;
 
@@ -99,9 +100,14 @@ export default function VaultHomeScreen() {
   const [showAllDocs, setShowAllDocs] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [offlineMode, setOfflineMode] = useState(false);
+  const [offlineDocIds, setOfflineDocIds] = useState<Set<string>>(new Set());
 
   const fetchData = useCallback(async () => {
     if (!token) return;
+    const pinnedList = await listOfflineDocuments();
+    setOfflineDocIds(new Set(pinnedList.map((p) => p.docId)));
+
     try {
       const [catList, docList] = await Promise.all([
         api.getCategories(token),
@@ -109,8 +115,25 @@ export default function VaultHomeScreen() {
       ]);
       setCategories(catList);
       setDocuments(docList);
+      setOfflineMode(false);
     } catch (e) {
-      console.warn('Failed to fetch vault data', e);
+      console.warn('Failed to fetch vault data, checking offline vault', e);
+      if (pinnedList.length > 0) {
+        setOfflineMode(true);
+        setDocuments(
+          pinnedList.map((p) => ({
+            id: p.docId,
+            categoryId: p.categoryId,
+            displayName: p.displayName,
+            documentType: p.documentType,
+            expiryDate: p.expiryDate,
+            sizeBytes: p.sizeBytes,
+            encrypted: p.isEncrypted,
+            status: 'ACTIVE',
+            createdAt: p.pinnedAt,
+          }))
+        );
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -378,6 +401,16 @@ export default function VaultHomeScreen() {
         </View>
 
         {/* 5. RECENT DOCUMENTS SECTION */}
+        {offlineMode && (
+          <View style={styles.offlineBanner}>
+            <Ionicons name="cloud-offline-outline" size={16} color="#FBBF24" />
+            <Text style={styles.offlineBannerText}>
+              Offline Mode — Showing {offlineDocIds.size} pinned vault{' '}
+              {offlineDocIds.size === 1 ? 'document' : 'documents'}
+            </Text>
+          </View>
+        )}
+
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>
             {activeCategoryName ? `${activeCategoryName} Files` : 'Recent Documents'}
@@ -435,6 +468,15 @@ export default function VaultHomeScreen() {
                 </View>
 
                 <View style={styles.docRightGroup}>
+                  {offlineDocIds.has(doc.id) ? (
+                    <View style={styles.docOfflinePill}>
+                      <Ionicons name="cloud-done-outline" size={11} color="#38BDF8" />
+                      <Text style={styles.docOfflineText}>Offline</Text>
+                    </View>
+                  ) : null}
+                  {doc.encrypted ? (
+                    <Ionicons name="lock-closed" size={13} color="#4ADE80" />
+                  ) : null}
                   <View style={styles.docActivePill}>
                     <View style={styles.docActiveDot} />
                     <Text style={styles.docActiveText}>Active</Text>
@@ -937,5 +979,39 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 12,
     textAlign: 'center',
+  },
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: 'rgba(245, 158, 11, 0.12)',
+    borderWidth: 1,
+    borderColor: 'rgba(245, 158, 11, 0.35)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    marginBottom: 12,
+  },
+  offlineBannerText: {
+    flex: 1,
+    color: '#FDE68A',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  docOfflinePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(14, 165, 233, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(56, 189, 248, 0.35)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 10,
+  },
+  docOfflineText: {
+    color: '#38BDF8',
+    fontSize: 10,
+    fontWeight: '700',
   },
 });

@@ -12,6 +12,7 @@ import {
   Platform,
   Image,
   ImageBackground,
+  Switch,
 } from 'react-native';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -37,6 +38,7 @@ import {
   CloudSyncStatus,
   CloudUploadTransition,
 } from '../src/components/CloudUploadTransition';
+import { encryptFileForUpload } from '../src/services/e2eeService';
 
 interface SelectedFile {
   uri: string;
@@ -83,6 +85,7 @@ export default function UploadSheetScreen() {
   const [customDocType, setCustomDocType] = useState('');
   const [expiryDate, setExpiryDate] = useState('');
   const [description, setDescription] = useState('');
+  const [e2eeEnabled, setE2eeEnabled] = useState(true);
 
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -276,10 +279,41 @@ export default function UploadSheetScreen() {
     setSyncError('');
     setUploadedDocId(null);
     setUploadedDocTitle(displayName.trim());
-    setUploadProgress(8);
-    setUploadStage('1/3 Signing Pre-Authorized S3 Session...');
+    setUploadProgress(6);
+    setUploadStage(
+      e2eeEnabled
+        ? '1/4 Encrypting locally (AES-256-GCM)...'
+        : '1/3 Signing Pre-Authorized S3 Session...'
+    );
 
     try {
+      let uploadUri = selectedFile.uri;
+      let uploadSizeBytes = selectedFile.sizeBytes;
+      let e2eeMeta:
+        | {
+            encrypted: boolean;
+            encryptionAlgo: string;
+            wrappedDek: string;
+            ivBase64: string;
+            plaintextSizeBytes: number;
+          }
+        | undefined;
+
+      if (e2eeEnabled) {
+        const artifact = await encryptFileForUpload(selectedFile.uri);
+        uploadUri = artifact.encryptedUri;
+        uploadSizeBytes = artifact.encryptedSizeBytes;
+        e2eeMeta = {
+          encrypted: true,
+          encryptionAlgo: artifact.encryptionAlgo,
+          wrappedDek: artifact.wrappedDek,
+          ivBase64: artifact.ivBase64,
+          plaintextSizeBytes: artifact.plaintextSizeBytes,
+        };
+        setUploadProgress(16);
+        setUploadStage('2/4 Signing Pre-Authorized S3 Session...');
+      }
+
       const session = await api.initiateUpload(token, {
         displayName: displayName.trim(),
         documentType: resolvedDocType,
@@ -287,24 +321,35 @@ export default function UploadSheetScreen() {
         categoryId: selectedCategoryId,
         originalFilename: selectedFile.name,
         contentType: selectedFile.mimeType,
-        sizeBytes: selectedFile.sizeBytes,
+        sizeBytes: uploadSizeBytes,
         expiryDate: trimmedExpiry || undefined,
+        ...(e2eeMeta || { encrypted: false }),
       });
 
-      setUploadProgress(18);
-      setUploadStage('2/3 Streaming Encrypted File to MinIO Cloud...');
+      setUploadProgress(24);
+      setUploadStage(
+        e2eeEnabled
+          ? '3/4 Streaming Zero-Knowledge Ciphertext to S3...'
+          : '2/3 Streaming Encrypted File to S3 Cloud...'
+      );
 
       await api.uploadBinaryToS3(
         session.uploadUrl,
-        selectedFile.uri,
-        session.requiredHeaders || { 'Content-Type': selectedFile.mimeType },
+        uploadUri,
+        session.requiredHeaders || {
+          'Content-Type': e2eeEnabled ? 'application/octet-stream' : selectedFile.mimeType,
+        },
         (pct) => {
-          setUploadProgress(18 + Math.round(pct * 0.72));
+          setUploadProgress(24 + Math.round(pct * 0.68));
         }
       );
 
       setUploadProgress(94);
-      setUploadStage('3/3 Verifying SHA-256 Seal & Activating...');
+      setUploadStage(
+        e2eeEnabled
+          ? '4/4 Sealing Wrapped DEK & Activating...'
+          : '3/3 Verifying SHA-256 Seal & Activating...'
+      );
 
       const completed = await api.completeUpload(
         token,
@@ -709,6 +754,28 @@ export default function UploadSheetScreen() {
             numberOfLines={2}
             editable={!uploading}
           />
+        </View>
+
+        {/* Zero-Knowledge Client-Side E2EE Toggle */}
+        <View style={styles.e2eeCard}>
+          <View style={styles.e2eeHeaderRow}>
+            <View style={styles.e2eeIconBadge}>
+              <Ionicons name="lock-closed" size={16} color="#4ADE80" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.e2eeTitle}>Zero-Knowledge On-Device Encryption</Text>
+              <Text style={styles.e2eeSub}>
+                AES-256-GCM encrypts bytes locally before S3 upload (public web share links disabled)
+              </Text>
+            </View>
+            <Switch
+              value={e2eeEnabled}
+              onValueChange={setE2eeEnabled}
+              disabled={uploading}
+              trackColor={{ false: '#1E293B', true: 'rgba(34, 197, 94, 0.45)' }}
+              thumbColor={e2eeEnabled ? '#4ADE80' : '#64748B'}
+            />
+          </View>
         </View>
 
         {/* Live S3 Streaming Progress Card */}
@@ -1269,5 +1336,37 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     letterSpacing: 1,
+  },
+  e2eeCard: {
+    backgroundColor: 'rgba(16, 185, 129, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(74, 222, 128, 0.28)',
+    borderRadius: 14,
+    padding: 13,
+    marginTop: 16,
+  },
+  e2eeHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  e2eeIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: 'rgba(34, 197, 94, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  e2eeTitle: {
+    color: '#F8FAFC',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  e2eeSub: {
+    color: '#94A3B8',
+    fontSize: 11,
+    marginTop: 2,
+    lineHeight: 15,
   },
 });
