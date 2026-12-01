@@ -29,6 +29,8 @@
       },
       "permissions": [
         "android.permission.READ_CONTACTS",
+        "android.permission.WRITE_CONTACTS",
+        "android.permission.READ_CONTACTS",
         "android.permission.WRITE_CONTACTS"
       ]
     },
@@ -69,6 +71,12 @@
         "projectId": "15a36665-083f-4e08-a624-254ac032014a"
       }
     },
-    "owner": "manojmr"
+    "owner": "manojmr",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/15a36665-083f-4e08-a624-254ac032014a"
+    }
   }
 }
