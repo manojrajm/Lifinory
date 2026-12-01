@@ -295,7 +295,7 @@ export function CloudUploadTransition({
 
         {isError && (
           <Animated.View entering={FadeIn.duration(220)} style={styles.successBlock}>
-            <Text style={styles.stageTitle}>Cloud Sync Interrupted</Text>
+            <Text style={styles.stageTitle}>Upload Could Not Finish</Text>
             <Text style={styles.errorDetailText}>
               {errorMessage || 'Could not complete direct-to-S3 stream.'}
             </Text>

@@ -39,6 +39,7 @@ import {
   CloudUploadTransition,
 } from '../src/components/CloudUploadTransition';
 import { encryptFileForUpload } from '../src/services/e2eeService';
+import { getUserFriendlyError } from '../src/services/userFriendlyError';
 
 interface SelectedFile {
   uri: string;
@@ -363,8 +364,10 @@ export default function UploadSheetScreen() {
       setUploadedDocTitle(completed.displayName);
       setSyncStatus('success');
       refreshReminderBadge();
-    } catch (err: any) {
-      setSyncError(err?.message || 'Could not complete direct-to-S3 upload.');
+    } catch (err: unknown) {
+      const friendly = getUserFriendlyError(err, 'upload');
+      console.warn(`[${friendly.logCode}] Could not upload vault document`, err);
+      setSyncError(friendly.message);
       setSyncStatus('error');
     } finally {
       setUploading(false);

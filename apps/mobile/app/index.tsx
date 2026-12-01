@@ -5,6 +5,8 @@ import {
   Dimensions,
   Platform,
   Image,
+  Text,
+  TouchableOpacity,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -55,6 +57,13 @@ export default function SplashScreenPureVideo() {
     }
   });
 
+  const handleSkip = useCallback(() => {
+    try {
+      player.pause();
+    } catch {}
+    void navigateNext();
+  }, [navigateNext, player]);
+
   // Track playback to ensure the FULL video plays to the very end
   useEffect(() => {
     try {
@@ -98,6 +107,15 @@ export default function SplashScreenPureVideo() {
           resizeMode="cover"
         />
       )}
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Skip splash video"
+        style={styles.skipButton}
+        onPress={handleSkip}
+        activeOpacity={0.8}
+      >
+        <Text style={styles.skipButtonText}>Skip</Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -124,5 +142,24 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: width,
     height: height,
+  },
+  skipButton: {
+    position: 'absolute',
+    top: Platform.select({ ios: 58, android: 42, default: 28 }),
+    right: 20,
+    minWidth: 64,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    backgroundColor: 'rgba(5, 15, 28, 0.76)',
+    borderWidth: 1,
+    borderColor: 'rgba(125, 211, 252, 0.55)',
+  },
+  skipButtonText: {
+    color: '#E0F2FE',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

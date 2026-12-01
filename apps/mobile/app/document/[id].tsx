@@ -37,6 +37,7 @@ import {
   pinDocumentOffline,
   unpinDocumentOffline,
 } from '../../src/services/offlineVaultService';
+import { getUserFriendlyError } from '../../src/services/userFriendlyError';
 
 const SESSION_UNLOCK_SECONDS = 300; // 5-minute auto-lock privacy timer
 
@@ -237,7 +238,9 @@ export default function DocumentViewerScreen() {
           } catch {}
         }
         if (!cancelled) {
-          Alert.alert('Vault Error', err.message || 'Could not load document.');
+          const friendly = getUserFriendlyError(err, 'load');
+          console.warn(`[${friendly.logCode}] Could not load vault document`, err);
+          Alert.alert(friendly.title, friendly.message);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -348,7 +351,9 @@ export default function DocumentViewerScreen() {
       setPinnedOffline(entry);
       Alert.alert('Saved for Offline Use', `"${doc.displayName}" is now encrypted locally on this device.`);
     } catch (err: any) {
-      Alert.alert('Offline Pin Failed', err?.message || 'Could not save document offline.');
+      const friendly = getUserFriendlyError(err, 'offline-pin');
+      console.warn(`[${friendly.logCode}] Could not pin document offline`, err);
+      Alert.alert(friendly.title, friendly.message);
     } finally {
       setPinningOffline(false);
     }
@@ -384,7 +389,11 @@ export default function DocumentViewerScreen() {
         await Sharing.shareAsync(localFile.uri, { mimeType: doc.contentType });
       }
     } catch (err: any) {
-      Alert.alert('Preview Error', err.message || 'Unable to open document preview.');
+      const friendly = getUserFriendlyError(err, 'preview');
+      console.warn(`[${friendly.logCode}] Could not preview vault document`, err);
+      Alert.alert(friendly.title, friendly.message, friendly.canRetry
+        ? [{ text: 'Try Again', onPress: () => void handlePreviewNative() }, { text: 'OK', style: 'cancel' }]
+        : [{ text: 'OK' }]);
     } finally {
       setDownloading(false);
     }
@@ -412,7 +421,11 @@ export default function DocumentViewerScreen() {
         Alert.alert('Downloaded', `Saved to cache: ${localFile.uri}`);
       }
     } catch (err: any) {
-      Alert.alert('Download Failed', err.message || 'Could not download file from S3.');
+      const friendly = getUserFriendlyError(err, 'download');
+      console.warn(`[${friendly.logCode}] Could not download vault document`, err);
+      Alert.alert(friendly.title, friendly.message, friendly.canRetry
+        ? [{ text: 'Try Again', onPress: () => void executeShareOrSave() }, { text: 'OK', style: 'cancel' }]
+        : [{ text: 'OK' }]);
     } finally {
       setDownloading(false);
     }
